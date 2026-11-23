@@ -1,0 +1,57 @@
+[build-system]
+requires = ["uv_build>=0.11.0,<0.12"]
+build-backend = "uv_build"
+
+[project]
+name = "pygsts"
+version = "0.1.0"
+description = "Short-time-step g-function calculations for geothermal boreholes, and stitching them onto long-time g-functions."
+readme = "README.md"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+authors = [{ name = "Jack C. Cook" }]
+requires-python = ">=3.11"
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering",
+]
+keywords = ["geothermal", "borehole", "g-function", "short time step", "ground heat exchanger", "multipole", "borehole thermal resistance"]
+dependencies = [
+    "bhtypes>=0.4",                 # BoreholeHeatExchanger and its parts
+    "numpy>=1.24",
+    "scipy>=1.15",                  # AAA rational inversion, matrix exponential, tridiagonal solver
+    "SecondaryCoolantProps>=1.5",   # fluid properties
+]
+
+[project.optional-dependencies]
+bhresist = ["bhresist==0.4.0"]  # resistance="bhresist"; pinned: an external, pre-1.0 package pygsts is tested against
+plot = ["matplotlib"]
+
+[project.urls]
+Homepage = "https://github.com/KelvinSource/pygsts"
+Repository = "https://github.com/KelvinSource/pygsts"
+Issues = "https://github.com/KelvinSource/pygsts/issues"
+Changelog = "https://github.com/KelvinSource/pygsts/blob/develop/CHANGELOG.md"
+
+[dependency-groups]
+dev = [
+    "bhresist==0.4.0",
+    "pygfunction>=2.3.1",  # long-time g-functions and load-aggregation grids in the stitch tests and examples
+    "pytest>=8",
+    "ruff",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"

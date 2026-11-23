@@ -1,0 +1,489 @@
+"""Xu & Spitler (2006) short-time-step g-function.
+
+A 1-D radial finite-volume model of the borehole cross-section: fluid annulus ->
+artificial convection layer -> tube -> grout -> soil.  The equivalent conductivities are
+set so the model's resistance equals the borehole resistance, while each layer keeps its
+real thermal mass.  A unit heat flux enters the fluid and the model is time-marched; the
+whole g-function curve comes from one integration.
+
+Every detail below is taken from the literature: Xu & Spitler (2006) and Xu (2007,
+Sec. 4.1.2) for the model, and Yavuzturk & Spitler (1999) and Yavuzturk (1999) for the
+short-time-step g-function it produces.
+
+**Grid and properties** (Xu & Spitler 2006, "Geometry and gridding procedure", Eqs. 2-6;
+Xu 2007, Eqs. 4-4 to 4-7), working outward:
+
+- fluid: an annulus from ``r_fluid = r_in,convection - 3/4 dr_tube`` to
+  ``r_in,convection``, 3 cells, conductivity 200 W/m/K, and the equivalent volumetric heat
+  capacity of Eq. (2) -- the fluid in both legs -- times the fluid factor;
+- convection layer: ``r_in,convection = r_in,tube - 1/4 dr_tube``, 1 cell, the conductivity
+  of Eq. (6) from the convective resistance, and a heat capacity of 1 J/m^3/K;
+- tube: ``r_out,tube = sqrt(2) r_p,out``, ``r_in,tube = r_out,tube - dr_tube`` (the real wall
+  thickness), 4 cells, the real tube heat capacity;
+- grout: from ``r_out,tube`` to the real borehole radius, 27 cells, the real grout heat
+  capacity; tube and grout share the conductivity of Eq. (3);
+- soil: from the borehole radius to a far-field radius of 10 m, 500 cells.
+
+Each bullet of the paper's gridding list gives the cell count of the region the stated
+radius bounds (``r_far``: soil; ``r_borehole``: grout; ``r_out,tube``: tube).  The bullet for
+``r_fluid`` describes the fluid annulus, so its "3 cells" are the fluid's, although its
+wording repeats "the artificial convection layer" (as does Xu 2007, p. 93).
+
+**Fluid factor** (Xu & Spitler 2006; Xu 2007, Sec. 4.1.2): fluid outside the borehole is
+represented by multiplying the fluid's equivalent heat capacity by a "fluid factor".  The
+default of 1 is the borehole's own fluid, as in Xu's (2007) validation (Table 4.2); a
+typical value for an actual system is 2.
+
+**Solvers.**  The same layered problem -- the grid's regions, radii, conductivities and heat
+capacities -- is solved one of two ways, selected with ``solver``:
+
+- ``"laplace"`` (default): exactly, in the Laplace domain.  Each region is a cylindrical
+  shell with an exact transfer relation between the temperature and the heat flow at its two
+  faces (Carslaw & Jaeger 1959, Sec. 13.3), the fluid annulus included; chained from the far
+  field inwards, they give the
+  fluid's input impedance ``Z(s) = T_fluid / Q``, so the fluid temperature for a unit step of
+  heat is ``Z(s)/s``.  This is the thermal-network form Javed & Claesson (2011) use for their
+  composite cylinder, with Xu & Spitler's five regions as its rungs.  It is inverted at the
+  requested times with an AAA rational approximation (:func:`pygsts.inversion.rational`).  No
+  time step and no radial grid: the continuum solution of the equations the finite-volume model
+  discretizes.
+- ``"finite_volume"``: the paper's model.  Fully implicit (backward Euler) finite volumes
+  (Xu 2007, after Patankar 1991; Yavuzturk 1999, Sec. 4.6.2), with a 1-minute time step, the
+  step Xu (2007, Table 4.3) used to validate this model against GEMS2D.  It converges to the
+  Laplace solution as the step shrinks; at 1 minute it differs by about 0.01-0.02 in ``g`` in
+  the first minutes and 0.0005 after a few hours.
+
+In both, the far field is held at the initial temperature, which is uniform at the start
+(Yavuzturk 1999, Sec. 4.4; Yavuzturk & Spitler 1999).
+
+**The g-function** (Yavuzturk & Spitler 1999, Eqs. 1 and 7)::
+
+    g(t_n / t_s) = 2 pi k_s [(T_fluid(t_n) - T_0) / q - R_b*]
+
+with ``t_n`` the end of the ``n``-th time step and ``t_s = H^2 / (9 alpha_s)``.  Between
+steps it is interpolated linearly (Yavuzturk & Spitler 1999).
+
+**Effective borehole resistance.**  The model is calibrated to, and the g-function
+subtracts, the effective borehole thermal resistance ``R_b*`` rather than the local
+(cross-sectional) ``R_b``.  The g-function is the response of the *average* borehole wall
+temperature (Eskilson 1987; Yavuzturk & Spitler 1999, Eq. 1), and a simulation recovers
+the *average* fluid temperature from it as ``T_f = T_b + q R`` (Xu 2007, Eq. 4-2).
+Hellstrom (1991, Eqs. 4.2 and 8.83-8.84; Claesson & Hellstrom 2011, Eqs. 59-60) defines
+the resistance between exactly those two temperatures::
+
+    T_f,mean - T_b,mean = q R_b*,    T_f,mean = (T_f,in + T_f,out) / 2
+
+It includes the fluid temperature variation along the flow channels and the heat exchange
+between them, which the local ``R_b`` (heat transfer at one depth) does not.  Xu &
+Spitler (2006) and Yavuzturk & Spitler (1999) used the local resistance; that is the
+limit ``R_b* ~ R_b`` when this counter-flow effect is small (Hellstrom 1991, Eq. 8.91:
+within 5% for ``eta < 0.4``).  It is not small for long boreholes or low flow rates.
+
+``R_b*`` is a steady-state result (Claesson & Hellstrom 2011): the axial fluid temperature
+profile it accounts for takes about one fluid circulation time, ``pi r_p^2 2H / V_f``
+(Eskilson 1987, Eq. 16) -- typically a few minutes -- to develop.  Before then neither
+resistance is exact in a 1-D model, which has no axial dimension (Xu 2007, p. 118).
+
+It is computed up to the first step that reaches the later of 200 h, the range of the
+short-time-step g-function (Yavuzturk & Spitler 1999), and ``Fo = alpha_s t / r_b^2 = 200``.
+The second limit is pygsts' extension, so that the branch reaches its crossover with the
+long-time (line-source) g-function, where :func:`pygsts.stitch` joins them.  Eskilson's
+(1987, Eq. 32) borehole time ``t_b = 5 r_b^2/alpha_s`` (``Fo = 5``) is only the line source's
+lower limit: the crossover comes later, by an amount set by the grout, pipe and fluid
+(``Fo`` about 50 to 180 for grouts from 0.8 to 2.5 W/m.K; see :mod:`pygsts.gfunction`), and
+for some of these it is past 200 h.  :meth:`XuSpitler.g_function` refuses times outside this
+range -- from the first 1-minute step to the later of 200 h and ``Fo = 200`` -- with either
+solver, rather than extrapolate.
+
+Every configuration -- single U, double U (parallel/series), coaxial -- reduces to the
+paper's single-U-tube grid.  A single U-tube uses its real radii, as in the paper; double
+U-tubes and coaxial exchangers (pygsts' extension) use an equivalent U-tube keeping the real
+fluid and pipe-wall cross-sections (:func:`_equivalent_pipe_radii`).  The layers carry the
+borehole resistance directly through Eqs. (3), (5) and (6), so no equivalent-geometry
+root-solve is needed: the convection layer ``R_conv = R_BH - R_TG`` (Eq. 5), what the fluid
+films add to the local multipole resistance, and the tube and grout ``R_b* - R_conv``.  The
+paper uses the local ``R_BH`` throughout; here the tube and grout also carry the increase from
+``R_b`` to ``R_b*``, so the layers add to ``R_b*``.
+
+The borehole and convective resistances come from a
+:class:`~pygsts.resistance.ResistanceModel`, selected with ``resistance``:
+
+- ``"multipole"`` (default) -- the multipole method (Claesson & Hellström 2011) and
+  the convection correlations of :mod:`pygsts.fluid`, :mod:`pygsts.resistance.multipole`.
+- ``"bhresist"`` -- the ``bhresist`` package, for single U-tubes, parallel double U-tubes
+  and coaxial exchangers; series double U-tubes fall back to multipole with a
+  :class:`~pygsts.resistance.ResistanceWarning`.
+- any :class:`~pygsts.resistance.ResistanceModel` instance, e.g. one a simulation already
+  holds for its per-step resistance.
+
+References
+----------
+Carslaw, H. S. and Jaeger, J. C. (1959). Conduction of Heat in Solids, 2nd ed. Oxford
+University Press.
+
+Eskilson, P. (1987). Thermal analysis of heat extraction boreholes. PhD thesis, University
+of Lund.
+
+Claesson, J. and Hellstrom, G. (2011). Multipole method to calculate borehole thermal
+resistances in a borehole heat exchanger. HVAC&R Research 17(6): 895-911.
+
+Hellstrom, G. (1991). Ground heat storage: thermal analyses of duct storage systems. I.
+Theory. PhD thesis, University of Lund.
+
+Javed, S. and Claesson, J. (2011). New analytical and numerical solutions for the short-term
+analysis of vertical ground heat exchangers. ASHRAE Transactions 117(1): 3-12.
+
+Patankar, S. V. (1991). Computation of Conduction and Duct Flow Heat Transfer. Innovative
+Research.
+
+Xu, X. (2007). Simulation and optimal control of hybrid ground source heat pump systems.
+PhD thesis, Oklahoma State University.
+
+Xu, X. and Spitler, J. D. (2006). Modeling of vertical ground loop heat exchangers with
+variable convective resistance and thermal mass of the fluid. Proc. 10th International
+Conference on Thermal Energy Storage (EcoStock), Pomona, NJ.
+
+Yavuzturk, C. (1999). Modeling of vertical ground loop heat exchangers for ground source
+heat pump systems. PhD thesis, Oklahoma State University.
+
+Yavuzturk, C. and Spitler, J. D. (1999). A short time step response factor model for
+vertical ground loop heat exchangers. ASHRAE Transactions 105(2): 475-485.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from math import log, pi, sqrt
+
+import numpy as np
+from bhtypes import Coaxial, DoubleUTube, SingleUTube
+from scipy.linalg.lapack import dgtsv
+from scipy.special import ive, kve
+
+from .. import inversion
+from ..base import STSMethod
+from ..resistance import SOURCES, ResistanceModel, resistance_model
+
+TWO_PI = 2.0 * pi
+
+# Xu & Spitler (2006), "Geometry and gridding procedure" and Eqs. (2)-(6)
+R_FAR_FIELD = 10.0  # far-field radius, from the borehole axis [m]
+N_FLUID, N_CONVECTION, N_TUBE, N_GROUT, N_SOIL = 3, 1, 4, 27, 500
+K_FLUID = 200.0  # fluid conductivity [W/m/K]: "a high value", lumped fluid temperature
+RHO_CP_CONVECTION = 1.0  # convection layer heat capacity [J/m^3/K]: "a near-zero value"
+
+# Xu (2007), Table 4.3: the time step of the model's validation
+TIME_STEP = 60.0  # [s]
+# Yavuzturk & Spitler (1999): the short-time-step g-function covers times up to 200 h
+SHORT_TIME_STEP_RANGE = 200.0 * 3600.0  # [s]
+# pygsts' extension: also run to Fo = alpha_s t / r_b^2 = 200, past the crossover with the
+# long-time g-function (Fo ~ 50-180 for grouts from 0.8 to 2.5 W/m.K)
+CROSSOVER_FOURIER = 200.0
+HEAT_FLUX = 1.0  # [W/m]; the g-function is linear in it
+INITIAL_TEMPERATURE = 20.0  # [C]; only differences enter the g-function
+
+
+@dataclass(frozen=True)
+class _RadialFVInputs:
+    """The equivalent single-pipe problem fed to :func:`_radial_fv`.
+
+    Every configuration (single / double U-tube, coaxial) reduces to exactly this
+    set of inputs.  A frozen dataclass makes that contract explicit and checked at
+    construction, rather than a loose dict unpacked with ``**`` -- a missing or
+    mistyped field fails where it is built, not deep inside the FV core.
+    """
+
+    H: float  # borehole length [m]
+    r_b: float  # borehole radius [m]
+    soil_k: float  # soil thermal conductivity [W/m/K]
+    soil_rho_cp: float  # soil volumetric heat capacity [J/m^3/K]
+    grout_rho_cp: float  # grout volumetric heat capacity [J/m^3/K]
+    rho_cp_pipe: float  # pipe-wall volumetric heat capacity [J/m^3/K]
+    fluid_rho_cp: float  # fluid volumetric heat capacity [J/m^3/K]
+    r_in_eq: float  # equivalent single-pipe inner radius [m]
+    r_out_eq: float  # equivalent single-pipe outer radius [m]
+    R_b_eff: float  # effective borehole thermal resistance [m.K/W]
+    R_conv: float  # convection-layer resistance, R_BH - R_TG (Eq. 5) [m.K/W]
+    fluid_factor: float = 1.0  # multiplier on the fluid's heat capacity (Xu & Spitler 2006)
+
+
+def _equivalent_pipe_radii(pipe) -> tuple[float, float]:
+    """``(r_in, r_out)`` [m] of one leg of the U-tube that stands in for ``pipe`` in the radial grid.
+
+    The grid's tube layer has outer radius ``sqrt(2) r_out`` (two legs).  A single U-tube is its
+    own equivalent, as in Xu & Spitler (2006): the real radii and wall thickness.  Double U-tubes
+    and coaxial exchangers are pygsts' extension of the model: a two-leg equivalent keeping the
+    real total fluid and pipe-wall cross-sections, so its wall is not the real wall thickness.
+    """
+    if isinstance(pipe, SingleUTube):
+        return pipe.tube.inner_radius_m, pipe.tube.outer_radius_m
+    if isinstance(pipe, DoubleUTube):
+        area_fluid = 4.0 * pi * pipe.tube.inner_radius_m**2
+        area_pipe = 4.0 * pi * pipe.tube.outer_radius_m**2 - area_fluid
+    elif isinstance(pipe, Coaxial):
+        r_ci, r_co = pipe.center.inner_radius_m, pipe.center.outer_radius_m
+        r_oi, r_oo = pipe.outer.inner_radius_m, pipe.outer.outer_radius_m
+        area_fluid = pi * (r_ci**2 + r_oi**2 - r_co**2)
+        area_pipe = pi * (r_co**2 - r_ci**2 + r_oo**2 - r_oi**2)
+    else:
+        raise TypeError(f"unsupported pipe geometry {type(pipe).__name__}")
+    return sqrt(area_fluid / (2.0 * pi)), sqrt((area_fluid + area_pipe) / (2.0 * pi))
+
+
+def _regions(inp: _RadialFVInputs):
+    """The paper's regions, innermost first: ``(inner radius, outer radius, cells, k, rho c)``.
+
+    Radii [m], cell count of the finite-volume grid, conductivity [W/m/K] and volumetric heat
+    capacity [J/m^3/K].  Both solvers use exactly these.
+    """
+    # Geometry, "Geometry and gridding procedure": the tube layer keeps the equivalent pipe's wall
+    wall = inp.r_out_eq - inp.r_in_eq
+    r_out_tube = sqrt(2.0) * inp.r_out_eq
+    r_in_tube = r_out_tube - wall
+    r_in_convection = r_in_tube - wall / 4.0
+    r_fluid = r_in_convection - 3.0 / 4.0 * wall
+
+    # Equivalent properties
+    # Eq. (2): the fluid annulus holds the thermal mass of the fluid in both legs
+    rho_cp_fluid = inp.fluid_factor * 2.0 * inp.r_in_eq**2 * inp.fluid_rho_cp / (r_in_convection**2 - r_fluid**2)
+    # Eq. (6): the convection layer carries the convective resistance
+    k_convection = log(r_in_tube / r_in_convection) / (TWO_PI * inp.R_conv)
+    # Eqs. (3), (5): tube and grout share one conductivity, carrying R_b* less the convective resistance
+    k_tube_grout = log(inp.r_b / r_in_tube) / (TWO_PI * (inp.R_b_eff - inp.R_conv))
+
+    return (
+        (r_fluid, r_in_convection, N_FLUID, K_FLUID, rho_cp_fluid),
+        (r_in_convection, r_in_tube, N_CONVECTION, k_convection, RHO_CP_CONVECTION),
+        (r_in_tube, r_out_tube, N_TUBE, k_tube_grout, inp.rho_cp_pipe),
+        (r_out_tube, inp.r_b, N_GROUT, k_tube_grout, inp.grout_rho_cp),
+        (inp.r_b, R_FAR_FIELD, N_SOIL, inp.soil_k, inp.soil_rho_cp),
+    )
+
+
+def _radial_grid(inp: _RadialFVInputs):
+    """The paper's grid: one entry per cell, innermost first.
+
+    Returns ``(r_in, r_center, r_out, k, rho_cp)``: cell faces and center radius [m],
+    conductivity [W/m/K] and volumetric heat capacity [J/m^3/K].
+    """
+    r_in, r_out, k, rho_cp = [], [], [], []
+    for inner, outer, n, k_region, rho_cp_region in _regions(inp):
+        faces = inner + (outer - inner) / n * np.arange(n + 1)
+        r_in.append(faces[:-1])
+        r_out.append(faces[1:])
+        k.append(np.full(n, k_region))
+        rho_cp.append(np.full(n, rho_cp_region))
+    r_in, r_out, k, rho_cp = (np.concatenate(a) for a in (r_in, r_out, k, rho_cp))
+    return r_in, 0.5 * (r_in + r_out), r_out, k, rho_cp
+
+
+def integration_end(r_b: float, soil_alpha: float) -> float:
+    """The end of the integration [s]: the later of 200 h and ``Fo = alpha t / r_b^2 = 200``.
+
+    200 h is Yavuzturk & Spitler's (1999) short-time-step range; ``Fo = 200`` is pygsts'
+    extension, past the crossover with the long-time g-function.
+    """
+    return max(SHORT_TIME_STEP_RANGE, CROSSOVER_FOURIER * r_b**2 / soil_alpha)
+
+
+def _shell_impedance(Z_outer, s, r1, r2, k, rho_cp):
+    """Input impedance ``T/Q`` at the inner face ``r1`` of a cylindrical shell ``r1 < r2``.
+
+    ``Z_outer`` is the impedance seen at ``r2``; ``Q`` is the radial heat flow per unit length.
+    Inside the shell ``T = A I0(q r) + B K0(q r)``, ``q = sqrt(s rho_cp / k)`` (Carslaw & Jaeger
+    1959, Sec. 13.3); ``A`` and ``B`` follow from ``Z_outer``.  With the exponentially scaled
+    Bessel functions (``ive``, ``kve``) and ``Re q >= 0``, the only exponential left,
+    ``exp(-(r2 - r1)(q + Re q))``, decays, so this is stable at every ``s``.
+    """
+    q = np.sqrt(s * rho_cp / k)
+    x1, x2 = q * r1, q * r2
+    c2 = TWO_PI * k * r2 * q * Z_outer
+    eps = np.exp(-(r2 - r1) * (q + q.real)) * (c2 * kve(1, x2) - kve(0, x2)) / (ive(0, x2) + c2 * ive(1, x2))
+    return (eps * ive(0, x1) + kve(0, x1)) / (TWO_PI * k * r1 * q * (kve(1, x1) - eps * ive(1, x1)))
+
+
+def _fluid_impedance(s, inp: _RadialFVInputs):
+    """``Z(s) = T_fluid / Q`` for heat entering the fluid: the regions' shells chained inwards.
+
+    Every region, the fluid annulus included (its 200 W/m/K and equivalent heat capacity), is a
+    shell, exactly as in the finite-volume grid.  The far field (``R_FAR_FIELD``) is held at the
+    initial temperature, ``Z = 0`` there; the fluid temperature is taken at the fluid annulus'
+    inner face, where the heat enters.
+    """
+    s = np.asarray(s, dtype=complex)
+    Z = np.zeros_like(s)
+    for inner, outer, _cells, k, rho_cp in reversed(_regions(inp)):
+        Z = _shell_impedance(Z, s, inner, outer, k, rho_cp)
+    return Z
+
+
+def _radial_laplace(inp: _RadialFVInputs, t, method: str = "rational"):
+    """The STS g-function at times ``t`` [s], solving the regions exactly in the Laplace domain.
+
+    ``method`` selects the inversion of ``Z(s)/s``: ``"rational"`` (AAA fit; the default) or
+    ``"talbot"`` (fixed Talbot, one contour per time; an independent check).
+    """
+    t = np.asarray(t, dtype=float)
+    if method == "rational":
+        rise = inversion.rational(lambda s: _fluid_impedance(s, inp), t)
+    elif method == "talbot":
+        rise = np.array([inversion.talbot(lambda s: _fluid_impedance(s, inp) / s, ti) for ti in t])
+    else:
+        raise ValueError(f"inversion method must be 'rational' or 'talbot', got {method!r}")
+    return TWO_PI * inp.soil_k * (np.real(rise) / HEAT_FLUX - inp.R_b_eff)
+
+
+def _radial_fv(inp: _RadialFVInputs, time_step: float = TIME_STEP, final_time: float | None = None):
+    """The 1-D radial finite-volume STS g-function on an equivalent single pipe.
+
+    Returns ``(lntts, g)`` at the end of every time step, ``t = n dt``, up to the first step
+    that reaches ``final_time`` (default: ``max(200 h, Fo = 200)``, see :func:`integration_end`), with
+    ``g = 2 pi k_s [(T_fluid - T_0)/q - R_b*]``.  ``time_step`` and ``final_time`` default to
+    the literature values; other values are for convergence studies.
+    """
+    soil_alpha = inp.soil_k / inp.soil_rho_cp
+    t_s = inp.H**2 / (9.0 * soil_alpha)
+    if final_time is None:
+        final_time = integration_end(inp.r_b, soil_alpha)
+    n_steps = max(1, int(np.ceil(final_time / time_step - 1e-9)))
+    temperature_rise = _march(_radial_grid(inp), n_steps, time_step)
+    g = TWO_PI * inp.soil_k * (temperature_rise / HEAT_FLUX - inp.R_b_eff)
+    time = time_step * np.arange(1, n_steps + 1)
+    return np.log(time / t_s), g
+
+
+def _march(grid, n_steps, time_step=TIME_STEP):
+    """Fluid temperature rise after each of ``n_steps`` steps, for a grid from :func:`_radial_grid`.
+
+    A heat flux ``HEAT_FLUX`` enters the innermost (fluid) cell; the outermost cell is
+    held at the initial temperature.  Each step is backward Euler, solved as one
+    tridiagonal system.
+    """
+    r_in, r_center, r_out, k, rho_cp = grid
+    n_cells = r_in.size
+
+    # Conductance between neighbouring cell centers [W/m/K]: half-cell resistances in series
+    outer_half = np.log(r_out[:-1] / r_center[:-1]) / (TWO_PI * k[:-1])
+    inner_half = np.log(r_center[1:] / r_in[1:]) / (TWO_PI * k[1:])
+    conductance = 1.0 / (outer_half + inner_half)
+    capacity = rho_cp * pi * (r_out**2 - r_in**2) / time_step  # [W/m/K]
+
+    # Backward Euler: (C + a_w + a_e) T_i - a_w T_(i-1) - a_e T_(i+1) = C T_i^old (+ q in cell 0)
+    lower = np.zeros(n_cells - 1)
+    diagonal = np.ones(n_cells)
+    upper = np.zeros(n_cells - 1)
+    interior = slice(0, n_cells - 1)  # every cell but the fixed-temperature far field
+    a_west = np.concatenate(([0.0], conductance[:-1]))
+    a_east = conductance
+    diagonal[interior] = capacity[interior] + a_west + a_east
+    upper[:] = -a_east
+    lower[: n_cells - 2] = -a_west[1:]
+    # last row: T_far = T_0 (lower[-1] = 0, diagonal[-1] = 1)
+
+    temperature = np.full(n_cells, INITIAL_TEMPERATURE)
+    rise = np.empty(n_steps)
+    rhs = np.empty(n_cells)
+    for step in range(n_steps):
+        rhs[interior] = capacity[interior] * temperature[interior]
+        rhs[0] += HEAT_FLUX
+        rhs[-1] = INITIAL_TEMPERATURE
+        temperature = dgtsv(lower, diagonal, upper, rhs)[3]
+        rise[step] = temperature[0] - INITIAL_TEMPERATURE
+    return rise
+
+
+SOLVERS = ("laplace", "finite_volume")
+
+
+class XuSpitler(STSMethod):
+    """Xu & Spitler's (2006) layered radial model of the borehole: see the module docstring.
+
+    ``solver`` is ``"laplace"`` (default; exact) or ``"finite_volume"`` (the paper's
+    1-minute model).  ``resistance`` selects the borehole and convective resistances, and
+    ``fluid_factor`` multiplies the fluid's heat capacity.
+    """
+
+    SUPPORTED_GEOMETRIES = (SingleUTube, DoubleUTube, Coaxial)
+
+    def __init__(
+        self, bhe, fluid, m_flow, *, fluid_temperature_c, resistance="multipole", fluid_factor=1.0, solver="laplace"
+    ):
+        super().__init__(bhe, fluid, m_flow, fluid_temperature_c=fluid_temperature_c)
+        if solver not in SOLVERS:
+            raise ValueError(f"solver must be one of {SOLVERS}, got {solver!r}")
+        self.solver = solver
+        if not fluid_factor > 0:
+            raise ValueError(f"fluid_factor must be positive, got {fluid_factor!r}")
+        self.fluid_factor = float(fluid_factor)
+        if isinstance(resistance, str):
+            if resistance not in SOURCES:
+                raise ValueError(f"resistance must be one of {SOURCES} or a ResistanceModel, got {resistance!r}")
+            resistance = resistance_model(self.bhe, self.fluid, source=resistance)
+        elif not isinstance(resistance, ResistanceModel):
+            raise TypeError(
+                f"resistance must be one of {SOURCES} or a ResistanceModel, got {type(resistance).__name__}"
+            )
+        self.resistance = resistance
+
+    def g_function(self, lntts):
+        """The g-function at ``lntts``.
+
+        ``"laplace"``: evaluated exactly at each time.  ``"finite_volume"``: linearly
+        interpolated between the 1-minute steps (Yavuzturk & Spitler 1999).  Raises
+        ``ValueError`` for times outside the range: from the first 1-minute step to the later
+        of 200 h and ``Fo = 200`` (for the finite volume, the first step reaching it).
+        """
+        lntts = np.asarray(lntts, float)
+        inputs = self.fv_inputs()
+        if self.solver == "laplace":
+            lo = np.log(TIME_STEP / self.t_s)
+            hi = np.log(integration_end(inputs.r_b, inputs.soil_k / inputs.soil_rho_cp) / self.t_s)
+        else:
+            native_lntts, g = _radial_fv(inputs)
+            lo, hi = native_lntts[0], native_lntts[-1]
+        tolerance = 1e-9
+        if lntts.size and (lntts.min() < lo - tolerance or lntts.max() > hi + tolerance):
+            raise ValueError(
+                f"Xu & Spitler covers ln(t/t_s) from {lo:.3f} (the first {TIME_STEP:g} s step) "
+                f"to {hi:.3f} (the later of 200 h, Yavuzturk & Spitler 1999, and "
+                f"Fo = alpha t/r_b^2 = 200); got {lntts.min():.3f} to {lntts.max():.3f}."
+            )
+        if self.solver == "laplace":
+            return _radial_laplace(inputs, self.t_s * np.exp(lntts)) if lntts.size else np.empty(0)
+        return np.interp(lntts, native_lntts, g)
+
+    def native_branch(self):
+        """The finite-volume model's g-function at every 1-minute step: ``(lntts, g)``.
+
+        From the first step to the first step that reaches ``max(200 h, Fo = 200)``, whatever
+        the ``solver``: the paper's model, for comparison and convergence checks.
+        """
+        return _radial_fv(self.fv_inputs())
+
+    def fv_inputs(self) -> _RadialFVInputs:
+        """The equivalent single-pipe problem for this borehole, at the fluid's temperature.
+
+        Coaxial exchangers are flow-direction-agnostic here: the effective borehole
+        resistance is invariant under flow reversal (CXA vs CXB).
+        """
+        pipe, fluid = self.pipe, self.fluid
+        r_in_eq, r_out_eq = _equivalent_pipe_radii(pipe)
+        temperature = fluid.T_C
+        return _RadialFVInputs(
+            H=self.borehole.length_m,
+            r_b=self.borehole.radius_m,
+            soil_k=self.soil.thermal_conductivity_w_per_m_k,
+            soil_rho_cp=self.soil.volumetric_heat_capacity_j_per_m3_k,
+            grout_rho_cp=self.grout.volumetric_heat_capacity_j_per_m3_k,
+            rho_cp_pipe=(
+                pipe.outer.volumetric_heat_capacity_j_per_m3_k
+                if isinstance(pipe, Coaxial)
+                else pipe.tube.volumetric_heat_capacity_j_per_m3_k
+            ),
+            fluid_rho_cp=fluid.rhoCp,
+            r_in_eq=r_in_eq,
+            r_out_eq=r_out_eq,
+            R_b_eff=self.resistance.effective(self.m_flow, temperature),
+            R_conv=self.resistance.convective(self.m_flow, temperature),
+            fluid_factor=self.fluid_factor,
+        )
