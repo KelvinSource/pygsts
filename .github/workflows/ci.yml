@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install (dev group, including bhresist)
+        run: uv sync --locked
+      - name: Tests
+        run: uv run pytest -v
+
+  test-without-bhresist:
+    name: Tests without the optional bhresist
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - name: Check bhresist is absent (core dependencies only, plus pytest and pygfunction)
+        run: uv run --locked --no-dev --with pytest --with pygfunction python -c "import importlib.util as u; assert u.find_spec('bhr') is None, 'bhresist is installed'"
+      - name: Tests
+        run: uv run --locked --no-dev --with pytest --with pygfunction pytest -rs
+
+  lint:
+    name: Ruff
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Install (ruff at the version pinned in uv.lock)
+        run: uv sync --locked
+      - name: Lint
+        run: uv run ruff check src tests examples
+      - name: Format
+        run: uv run ruff format --check src tests examples
