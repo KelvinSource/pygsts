@@ -53,10 +53,10 @@ lntts_sts, g_sts = sts_g_function(bhe, fluid, m_flow, fluid_temperature_c=T_flui
 B = 6.0  # borehole spacing [m]
 lts_i = t > 3600.0
 field = gt.boreholes.rectangle_field(2, 2, B, B, H, D, r_b)
-g_lts = gt.gfunction.gFunction(field, alpha, time=t[lts_i], options={"disp": False}).gFunc
+g_lts = gt.gfunction.gFunction(field, alpha, time=t[lts_i], options={"disp": False})
 
 # --- stitch where they cross, then hand g on the whole grid to the aggregation --
-full = stitch((lntts_sts, g_sts), (lntts[lts_i], g_lts))
+full = stitch((lntts_sts, g_sts), (np.log(g_lts.time / t_s), g_lts.gFunc))
 assert np.array_equal(full.lntts, lntts)  # the stitched g is on the load-aggregation grid
 two_pi_k = 2 * np.pi * soil.thermal_conductivity_w_per_m_k
 load_agg.initialize(full.g / two_pi_k)
@@ -68,7 +68,15 @@ print(f"crossover at ln(t/t_s) = {full.transition:.2f} ({hours:.0f} h), seam gap
 fig, ax = plt.subplots(figsize=(9.0, 5.4))
 ax.plot(full.lntts, full.g, "-", color="0.82", lw=7.0, solid_capstyle="butt", zorder=2, label="stitched")
 ax.plot(lntts_sts, g_sts, "-", color="#08306b", lw=1.8, zorder=3, label="STS: pygsts, Xu & Spitler")
-ax.plot(lntts[lts_i], g_lts, "--", color="C1", lw=1.6, zorder=3, label=f"LTS: pygfunction, 2 x 2 field, B = {B:g} m")
+ax.plot(
+    np.log(g_lts.time / t_s),
+    g_lts.gFunc,
+    "--",
+    color="C1",
+    lw=1.6,
+    zorder=3,
+    label=f"LTS: pygfunction, 2 x 2 field, B = {B:g} m",
+)
 ax.axvline(full.transition, color="black", ls=":", lw=1.4, label=f"crossover ({hours:.0f} h)")
 ax.axvline(
     np.log(200.0 * 3600.0 / t_s), color="tab:purple", ls="-.", lw=1.2, label="Yavuzturk & Spitler fixed handoff (200 h)"

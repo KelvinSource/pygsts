@@ -87,9 +87,9 @@ from pygsts import stitch
 load_agg = gt.load_aggregation.ClaessonJaved(60.0, t_max)
 t = load_agg.get_times_for_simulation()
 lts_i = t > 3600.0
-g_lts = gt.gfunction.gFunction(field, alpha, time=t[lts_i]).gFunc  # once
+g_lts = gt.gfunction.gFunction(field, alpha, time=t[lts_i])        # once
 sts = sts_g_function(bhe, fluid, m_flow, fluid_temperature_c=T)    # per flow rate
-full = stitch(sts, (np.log(t[lts_i] / t_s), g_lts))                # full.g is on t
+full = stitch(sts, (np.log(g_lts.time / t_s), g_lts.gFunc))        # full.g is on t
 ```
 
 `stitch` switches from STS to LTS where the two cross, leaving the LTS unchanged. If they
