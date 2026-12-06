@@ -115,12 +115,13 @@ def test_resistances_positive_and_flow_dependent(name):
 def test_xu_spitler_runs_on_bhresist_resistances(name):
     args = (BoreholeHeatExchanger(BOREHOLE, PIPES[name], GROUT, SOIL), FLUID, M_FLOW)
     lntts = np.linspace(-16.0, -12.0, 7)
-    g = sts_g_function(*args, lntts=lntts, fluid_temperature_c=T_FLUID, resistance="bhresist")
+    _, g = sts_g_function(*args, fluid_temperature_c=T_FLUID, solver=XuSpitler.Laplace(lntts), resistance="bhresist")
     assert np.all(np.isfinite(g)) and np.all(np.diff(g) > 0)
     # the resistance source changes the borehole's interior only: at the end of the branch,
     # with the borehole near steady state, the two curves are close
-    end_bhr = XuSpitler(*args, fluid_temperature_c=T_FLUID, resistance="bhresist").native_branch()[1][-1]
-    end_multipole = XuSpitler(*args, fluid_temperature_c=T_FLUID).native_branch()[1][-1]
+    fv = XuSpitler.FiniteVolume()
+    end_bhr = XuSpitler(*args, fluid_temperature_c=T_FLUID, resistance="bhresist", solver=fv).g_function()[1][-1]
+    end_multipole = XuSpitler(*args, fluid_temperature_c=T_FLUID, solver=fv).g_function()[1][-1]
     assert abs(end_bhr - end_multipole) < 0.1
 
 
@@ -132,24 +133,24 @@ def test_double_u_inlet_arrangement_reaches_bhresist():
 def test_series_double_u_tube_falls_back_to_multipole():
     pipe = _double_u(flow="series")
     bhe = BoreholeHeatExchanger(BOREHOLE, pipe, GROUT, SOIL)
-    lntts = np.array([-10.0])
+    at = XuSpitler.Laplace(np.array([-10.0]))
     with pytest.warns(pygsts.ResistanceWarning, match="series double U-tubes"):
         model = _model(pipe)
     assert model.source == "multipole"
     assert model.effective(M_FLOW, 20.0) == pygsts.effective_borehole_resistance(bhe, FLUID, M_FLOW, 20.0)
     with pytest.warns(pygsts.ResistanceWarning, match="series double U-tubes"):
-        g_bhr = sts_g_function(bhe, FLUID, M_FLOW, lntts=lntts, fluid_temperature_c=T_FLUID, resistance="bhresist")
-    np.testing.assert_array_equal(g_bhr, sts_g_function(bhe, FLUID, M_FLOW, lntts=lntts, fluid_temperature_c=T_FLUID))
+        _, g_bhr = sts_g_function(bhe, FLUID, M_FLOW, fluid_temperature_c=T_FLUID, solver=at, resistance="bhresist")
+    np.testing.assert_array_equal(g_bhr, sts_g_function(bhe, FLUID, M_FLOW, fluid_temperature_c=T_FLUID, solver=at)[1])
 
 
 def test_unknown_resistance_source_rejected():
     args = (BoreholeHeatExchanger(BOREHOLE, PIPES["single_u"], GROUT, SOIL), FLUID, M_FLOW)
     with pytest.raises(ValueError, match="resistance must be one of"):
-        sts_g_function(*args, lntts=np.array([-10.0]), fluid_temperature_c=T_FLUID, resistance="pygfunction")
+        sts_g_function(*args, fluid_temperature_c=T_FLUID, resistance="pygfunction")
 
 
 def test_missing_bhresist_explains_the_extra(monkeypatch):
     monkeypatch.setitem(sys.modules, "bhr.borehole", None)
     args = (BoreholeHeatExchanger(BOREHOLE, PIPES["single_u"], GROUT, SOIL), FLUID, M_FLOW)
     with pytest.raises(ImportError, match=r"pygsts\[bhresist\]"):
-        sts_g_function(*args, lntts=np.array([-10.0]), fluid_temperature_c=T_FLUID, resistance="bhresist")
+        sts_g_function(*args, fluid_temperature_c=T_FLUID, resistance="bhresist")

@@ -114,19 +114,29 @@ class _ConstantResistance:
 def test_xu_spitler_accepts_a_model_object():
     pipe, fluid = GEOMS["single"], Water()
     builtin = resistance_model(BoreholeHeatExchanger(BORE, pipe, GROUT, SOIL), fluid)
-    lntts = np.linspace(-16.0, -12.0, 5)  # below t_b
+    at = XuSpitler.Laplace(np.linspace(-16.0, -12.0, 5))  # below t_b
     by_name = XuSpitler(
-        BoreholeHeatExchanger(BORE, pipe, GROUT, SOIL), fluid, 0.5, fluid_temperature_c=20.0
-    ).g_function(lntts)
+        BoreholeHeatExchanger(BORE, pipe, GROUT, SOIL), fluid, 0.5, fluid_temperature_c=20.0, solver=at
+    ).g_function()[1]
     by_model = XuSpitler(
-        BoreholeHeatExchanger(BORE, pipe, GROUT, SOIL), fluid, 0.5, fluid_temperature_c=20.0, resistance=builtin
-    ).g_function(lntts)
+        BoreholeHeatExchanger(BORE, pipe, GROUT, SOIL),
+        fluid,
+        0.5,
+        fluid_temperature_c=20.0,
+        resistance=builtin,
+        solver=at,
+    ).g_function()[1]
     np.testing.assert_array_equal(by_model, by_name)
     custom = _ConstantResistance(builtin.effective(0.5, 20.0), builtin.convective(0.5, 20.0))
     np.testing.assert_array_equal(
         XuSpitler(
-            BoreholeHeatExchanger(BORE, pipe, GROUT, SOIL), fluid, 0.5, fluid_temperature_c=20.0, resistance=custom
-        ).g_function(lntts),
+            BoreholeHeatExchanger(BORE, pipe, GROUT, SOIL),
+            fluid,
+            0.5,
+            fluid_temperature_c=20.0,
+            resistance=custom,
+            solver=at,
+        ).g_function()[1],
         by_name,
     )
 

@@ -7,7 +7,7 @@ from bhtypes import Borehole, BoreholeHeatExchanger, Grout, Soil
 from scp.propylene_glycol import PropyleneGlycol
 
 import pygsts
-from pygsts import sts_g_function
+from pygsts import XuSpitler, sts_g_function
 
 
 def _inputs(pipe=None):
@@ -18,8 +18,8 @@ def _inputs(pipe=None):
 
 
 def _sts(bhe, fluid, m_flow, lntts, **kwargs):
-    """``sts_g_function`` at ``lntts`` with the fluid at 20 degC."""
-    return sts_g_function(bhe, fluid, m_flow, fluid_temperature_c=20.0, lntts=lntts, **kwargs)
+    """``g`` from ``sts_g_function``, solved exactly at ``lntts``, with the fluid at 20 degC."""
+    return sts_g_function(bhe, fluid, m_flow, fluid_temperature_c=20.0, solver=XuSpitler.Laplace(lntts), **kwargs)[1]
 
 
 def _coaxial():
@@ -28,7 +28,8 @@ def _coaxial():
 
 def test_public_api():
     assert set(pygsts.__all__) == {
-        "sts_g_function",  # 1. compute the STS
+        "sts_g_function",  # 1. compute the STS, and its method's solvers
+        "XuSpitler",
         "stitch",  # 2. stitch it onto an LTS
         "FullScaleGFunction",
         "StitchWarning",
@@ -41,7 +42,7 @@ def test_public_api():
     assert set(pygsts.api.__all__) == set(pygsts.__all__)
     assert all(getattr(pygsts, name) is getattr(pygsts.api, name) for name in pygsts.__all__)
     # internals live in their modules
-    for name in ("XuSpitler", "STSMethod", "reynolds_number"):
+    for name in ("STSMethod", "reynolds_number"):
         assert not hasattr(pygsts, name)
     # the input types belong to BHTypes and SecondaryCoolantProps, and are not re-exported
     for name in ("Borehole", "Fluid", "Grout", "Soil", "SingleUTube", "DoubleUTube", "Coaxial", "Pipe"):
@@ -66,33 +67,40 @@ def test_a_pygfunction_fluid_is_refused_with_a_hint():
 
 def test_fluid_temperature_is_required():
     with pytest.raises(TypeError, match="fluid_temperature_c"):
-        sts_g_function(*_inputs(), lntts=np.array([-10.0]))
+        sts_g_function(*_inputs())
 
 
-@pytest.mark.parametrize("solver", ["laplace", "finite_volume"])
+@pytest.mark.parametrize(
+    "solver",
+    [XuSpitler.Laplace(np.array([-14.0, -12.0])), XuSpitler.FiniteVolume(final_time_s=3600.0)],
+    ids=["laplace", "finite_volume"],
+)
 def test_utube_solvers_run(solver):
-    bhe, fluid, m_flow = _inputs()
-    g = _sts(bhe, fluid, m_flow, np.array([-14.0, -12.0]), solver=solver)
-    assert g.shape == (2,) and np.all(np.isfinite(g))
+    lntts, g = sts_g_function(*_inputs(), fluid_temperature_c=20.0, solver=solver)
+    assert g.shape == lntts.shape and g.size and np.all(np.isfinite(g))
 
 
-def test_unknown_solver_rejected():
-    bhe, fluid, m_flow = _inputs()
-    with pytest.raises(ValueError, match="solver must be one of"):
-        _sts(bhe, fluid, m_flow, np.array([-10.0]), solver="crank_nicolson")
+@pytest.mark.parametrize("solver", ["laplace", "finite_volume", "crank_nicolson"])
+def test_a_solver_is_one_of_xu_spitlers_not_a_name(solver):
+    with pytest.raises(TypeError, match=r"solver must be XuSpitler\.Laplace\(\.\.\.\) or XuSpitler\.FiniteVolume"):
+        sts_g_function(*_inputs(), fluid_temperature_c=20.0, solver=solver)
 
 
 def test_default_is_xu_spitler_laplace_with_multipole_resistances():
     bhe, fluid, m_flow = _inputs()
-    lntts = np.array([-14.0, -12.0])
-    expected = _sts(bhe, fluid, m_flow, lntts, solver="laplace", resistance="multipole")
-    np.testing.assert_array_equal(_sts(bhe, fluid, m_flow, lntts), expected)
+    lntts, g = sts_g_function(bhe, fluid, m_flow, fluid_temperature_c=20.0)
+    expected = sts_g_function(
+        bhe, fluid, m_flow, fluid_temperature_c=20.0, solver=XuSpitler.Laplace(), resistance="multipole"
+    )
+    np.testing.assert_array_equal(lntts, expected[0])
+    np.testing.assert_array_equal(g, expected[1])
 
 
-def test_unknown_option_rejected():
-    bhe, fluid, m_flow = _inputs()
-    with pytest.raises(TypeError, match="unexpected keyword argument 'tolerance'"):
-        _sts(bhe, fluid, m_flow, np.array([-10.0]), tolerance=1e-6)
+@pytest.mark.parametrize("option", ["tolerance", "lntts", "time_step"])
+def test_unknown_option_rejected(option):
+    """Times belong to the solver: ``lntts`` and ``time_step`` are not options of the call."""
+    with pytest.raises(TypeError, match=f"unexpected keyword argument '{option}'"):
+        sts_g_function(*_inputs(), fluid_temperature_c=20.0, **{option: 1.0})
 
 
 def test_coaxial_accepted_by_xu_spitler():
@@ -136,11 +144,11 @@ def test_runs_without_pygfunction():
         tube = Tube(0.0274, 0.0334, 0.42, 1.5e6)
         pipes = (SingleUTube(tube, 0.032), DoubleUTube(tube, 0.0266, flow="series"),
                  Coaxial(Tube(0.044, 0.05, 0.4, 1.5e6), Tube(0.097, 0.11, 0.4, 1.5e6)))
+        solvers = (pygsts.XuSpitler.Laplace(np.array([-14.0, -12.0])), pygsts.XuSpitler.FiniteVolume(final_time_s=3600.0))
         for pipe in pipes:
-            for solver in ("laplace", "finite_volume"):
+            for solver in solvers:
                 bhe = BoreholeHeatExchanger(parts[0], pipe, parts[1], parts[2])
-                g = pygsts.sts_g_function(bhe, Water(), 0.5, lntts=np.array([-14.0, -12.0]), fluid_temperature_c=20.0,
-                                          solver=solver)
+                _, g = pygsts.sts_g_function(bhe, Water(), 0.5, fluid_temperature_c=20.0, solver=solver)
                 assert np.all(np.isfinite(g))
         assert not any(name.split(".")[0] == "pygfunction" for name, mod in sys.modules.items() if mod is not None)
         """
@@ -149,13 +157,12 @@ def test_runs_without_pygfunction():
     assert completed.returncode == 0, completed.stderr
 
 
-@pytest.mark.parametrize("solver", ["laplace", "finite_volume"])
-def test_default_grid_is_claesson_javed_from_one_minute_to_the_short_time_range(solver):
+def test_laplace_default_grid_is_claesson_javed_from_one_minute_to_the_short_time_range():
     from pygsts.gfunction import claesson_javed_times, t_s
     from pygsts.methods.xu_spitler import integration_end
 
     bhe, fluid, m_flow = _inputs()
-    lntts, g = sts_g_function(bhe, fluid, m_flow, fluid_temperature_c=20.0, solver=solver)
+    lntts, g = sts_g_function(bhe, fluid, m_flow, fluid_temperature_c=20.0)
     alpha = bhe.soil.thermal_diffusivity_m2_per_s
     t = t_s(bhe.borehole.length_m, alpha) * np.exp(lntts)
     end = integration_end(bhe.borehole.radius_m, alpha)
@@ -163,9 +170,7 @@ def test_default_grid_is_claesson_javed_from_one_minute_to_the_short_time_range(
     widths = np.diff(np.concatenate(([0.0], t)))
     np.testing.assert_allclose(widths, 60.0 * 2.0 ** (np.ceil(np.arange(1, t.size + 1) / 5) - 1), rtol=1e-9)
     assert t[-1] <= end < claesson_javed_times(60.0, 10 * end)[t.size]  # every grid point up to the end
-    np.testing.assert_array_equal(
-        g, sts_g_function(bhe, fluid, m_flow, fluid_temperature_c=20.0, lntts=lntts, solver=solver)
-    )
+    np.testing.assert_array_equal(g, _sts(bhe, fluid, m_flow, lntts))
 
 
 def test_default_grid_starts_pygfunction_claesson_javed_grid():

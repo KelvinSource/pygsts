@@ -35,21 +35,22 @@ default of 1 is the borehole's own fluid, as in Xu's (2007) validation (Table 4.
 typical value for an actual system is 2.
 
 **Solvers.**  The same layered problem -- the grid's regions, radii, conductivities and heat
-capacities -- is solved one of two ways, selected with ``solver``:
+capacities -- is solved one of two ways, selected with ``solver``, each with its own settings:
 
-- ``"laplace"`` (default): exactly, in the Laplace domain.  Each region is a cylindrical
+- ``XuSpitler.Laplace(lntts)`` (default): exactly, in the Laplace domain.  Each region is a cylindrical
   shell with an exact transfer relation between the temperature and the heat flow at its two
   faces (Carslaw & Jaeger 1959, Sec. 13.3), the fluid annulus included; chained from the far
   field inwards, they give the
   fluid's input impedance ``Z(s) = T_fluid / Q``, so the fluid temperature for a unit step of
   heat is ``Z(s)/s``.  This is the thermal-network form Javed & Claesson (2011) use for their
   composite cylinder, with Xu & Spitler's five regions as its rungs.  It is inverted at the
-  requested times with an AAA rational approximation (:func:`pygsts.inversion.rational`).  No
+  requested ``lntts`` with an AAA rational approximation (:func:`pygsts.inversion.rational`).  No
   time step and no radial grid: the continuum solution of the equations the finite-volume model
   discretizes.
-- ``"finite_volume"``: the paper's model.  Fully implicit (backward Euler) finite volumes
-  (Xu 2007, after Patankar 1991; Yavuzturk 1999, Sec. 4.6.2), with a 1-minute time step, the
-  step Xu (2007, Table 4.3) used to validate this model against GEMS2D.  It converges to the
+- ``XuSpitler.FiniteVolume(time_step_s, final_time_s)``: the paper's model.  Fully implicit
+  (backward Euler) finite volumes (Xu 2007, after Patankar 1991; Yavuzturk 1999, Sec. 4.6.2),
+  returning ``g`` at the end of every step.  The default step is 1 minute, the step Xu (2007,
+  Table 4.3) used to validate this model against GEMS2D; GHEDesigner uses 2 minutes.  It converges to the
   Laplace solution as the step shrinks; at 1 minute it differs by about 0.01-0.02 in ``g`` in
   the first minutes and 0.0005 after a few hours.
 
@@ -84,16 +85,16 @@ profile it accounts for takes about one fluid circulation time, ``pi r_p^2 2H / 
 (Eskilson 1987, Eq. 16) -- typically a few minutes -- to develop.  Before then neither
 resistance is exact in a 1-D model, which has no axial dimension (Xu 2007, p. 118).
 
-It is computed up to the first step that reaches the later of 200 h, the range of the
+It is computed up to the later of 200 h, the range of the
 short-time-step g-function (Yavuzturk & Spitler 1999), and ``Fo = alpha_s t / r_b^2 = 200``.
 The second limit is pygsts' extension, so that the branch reaches its crossover with the
 long-time (line-source) g-function, where :func:`pygsts.stitch` joins them.  Eskilson's
 (1987, Eq. 32) borehole time ``t_b = 5 r_b^2/alpha_s`` (``Fo = 5``) is only the line source's
 lower limit: the crossover comes later, by an amount set by the grout, pipe and fluid
 (``Fo`` about 50 to 180 for grouts from 0.8 to 2.5 W/m.K; see :mod:`pygsts.gfunction`), and
-for some of these it is past 200 h.  :meth:`XuSpitler.g_function` refuses times outside this
-range -- from the first 1-minute step to the later of 200 h and ``Fo = 200`` -- with either
-solver, rather than extrapolate.
+for some of these it is past 200 h.  :meth:`XuSpitler.g_function` refuses times past this
+end with either solver, rather than extrapolate; before it, the Laplace solver evaluates any
+time, and the finite volumes start at their first step.
 
 Every configuration -- single U, double U (parallel/series), coaxial -- reduces to the
 paper's single-U-tube grid.  A single U-tube uses its real radii, as in the paper; double
@@ -154,6 +155,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from math import log, pi, sqrt
+from numbers import Real
 
 import numpy as np
 from bhtypes import Coaxial, DoubleUTube, SingleUTube
@@ -162,6 +164,7 @@ from scipy.special import ive, kve
 
 from .. import inversion
 from ..base import STSMethod
+from ..gfunction import claesson_javed_times
 from ..resistance import SOURCES, ResistanceModel, resistance_model
 
 TWO_PI = 2.0 * pi
@@ -336,8 +339,8 @@ def _radial_laplace(inp: _RadialFVInputs, t, method: str = "rational"):
 def _radial_fv(inp: _RadialFVInputs, time_step: float = TIME_STEP, final_time: float | None = None):
     """The 1-D radial finite-volume STS g-function on an equivalent single pipe.
 
-    Returns ``(lntts, g)`` at the end of every time step, ``t = n dt``, up to the first step
-    that reaches ``final_time`` (default: ``max(200 h, Fo = 200)``, see :func:`integration_end`), with
+    Returns ``(lntts, g)`` at the end of every time step, ``t = n dt``, up to the last step
+    not past ``final_time`` (default: ``max(200 h, Fo = 200)``, see :func:`integration_end`), with
     ``g = 2 pi k_s [(T_fluid - T_0)/q - R_b*]``.  ``time_step`` and ``final_time`` default to
     the literature values; other values are for convergence studies.
     """
@@ -345,7 +348,7 @@ def _radial_fv(inp: _RadialFVInputs, time_step: float = TIME_STEP, final_time: f
     t_s = inp.H**2 / (9.0 * soil_alpha)
     if final_time is None:
         final_time = integration_end(inp.r_b, soil_alpha)
-    n_steps = max(1, int(np.ceil(final_time / time_step - 1e-9)))
+    n_steps = max(1, int(np.floor(final_time / time_step + 1e-9)))
     temperature_rise = _march(_radial_grid(inp), n_steps, time_step)
     g = TWO_PI * inp.soil_k * (temperature_rise / HEAT_FLUX - inp.R_b_eff)
     time = time_step * np.arange(1, n_steps + 1)
@@ -392,9 +395,6 @@ def _march(grid, n_steps, time_step=TIME_STEP):
     return rise
 
 
-SOLVERS = ("laplace", "finite_volume")
-
-
 class XuSpitler(STSMethod):
     """Xu & Spitler's (2006) layered radial model of the borehole: see the module docstring.
 
@@ -407,48 +407,78 @@ class XuSpitler(STSMethod):
     fluid_factor : float
         Multiplier on the fluid's heat capacity, for fluid outside the borehole (Xu & Spitler
         2006); 1 (default) is the borehole's own fluid.
-    solver : {'laplace', 'finite_volume'}
-        ``'laplace'`` (default): the model solved exactly in the Laplace domain, about 2 ms.
-        ``'finite_volume'``: the paper's finite volumes, which converge to it.
-    time_step : float
-        Step [s] of the finite-volume solver, and the start of the range (and of
-        :func:`pygsts.sts_g_function`'s default grid) for both solvers.  Default: the paper's
-        60 s (Xu 2007, Table 4.3); GHEDesigner uses 120 s.
-    final_time : float, optional
-        End [s] of the range (and of :func:`pygsts.sts_g_function`'s default grid) for both
-        solvers; the finite volumes march to the first step that reaches it.  Default: the
-        later of 200 h and ``Fo = 200`` (:func:`integration_end`).  GHEDesigner stops at the
-        later of ``t_s exp(-8.6)`` and 49 h.
+    solver : XuSpitler.Laplace or XuSpitler.FiniteVolume, optional
+        How the model is solved, with that solver's own settings.  Default:
+        ``XuSpitler.Laplace()``.
+
+    The model covers times up to the later of 200 h and ``Fo = 200`` (:attr:`end_time`);
+    :meth:`g_function` refuses times past it with either solver.
     """
 
     SUPPORTED_GEOMETRIES = (SingleUTube, DoubleUTube, Coaxial)
 
+    @dataclass(frozen=True, eq=False)
+    class Laplace:
+        """Solve exactly, in the Laplace domain, at the times ``lntts``.
+
+        ``lntts`` : array_like, optional
+            Non-dimensional log-times ``ln(t / t_s)``, ``t_s = H^2/(9 alpha_soil)``, at which to
+            evaluate ``g``, up to the model's end (:attr:`XuSpitler.end_time`).  Default: Claesson
+            & Javed's (2012) geometrically expanding grid from 60 s to the model's end, the start
+            of a load-aggregation grid with 1-minute steps (pygfunction's
+            ``ClaessonJaved(60, t_max)``).
+        """
+
+        lntts: object = None
+
+        def __post_init__(self):
+            if self.lntts is not None:
+                lntts = np.asarray(self.lntts, dtype=float)
+                if lntts.ndim != 1:
+                    raise ValueError(f"lntts must be a 1-D array of log-times, got shape {lntts.shape}")
+                object.__setattr__(self, "lntts", lntts)
+
+    @dataclass(frozen=True)
+    class FiniteVolume:
+        """Solve by the paper's fully implicit finite volumes, returning every step.
+
+        ``time_step_s`` : float
+            The step [s].  Default: the paper's 60 s (Xu 2007, Table 4.3); GHEDesigner uses 120 s.
+        ``final_time_s`` : float, optional
+            Where to stop [s]: the result runs to the last step not past it, so no time is past
+            the model's end.  At least one step, and not past the model's end
+            (:attr:`XuSpitler.end_time`), the default.
+        """
+
+        time_step_s: float = TIME_STEP
+        final_time_s: float | None = None
+
+        def __post_init__(self):
+            for name in ("time_step_s", "final_time_s"):
+                value = getattr(self, name)
+                if value is None and name == "final_time_s":
+                    continue
+                if isinstance(value, bool) or not isinstance(value, Real):
+                    raise TypeError(f"{name} must be a number of seconds, got {type(value).__name__}")
+                object.__setattr__(self, name, float(value))
+            if not self.time_step_s > 0:
+                raise ValueError(f"time_step_s must be positive, got {self.time_step_s!r}")
+            if self.final_time_s is not None and not self.final_time_s >= self.time_step_s:
+                raise ValueError(
+                    f"final_time_s must be at least time_step_s ({self.time_step_s:g} s), got {self.final_time_s!r}"
+                )
+
     def __init__(
-        self,
-        bhe,
-        fluid,
-        m_flow,
-        *,
-        fluid_temperature_c,
-        resistance="multipole",
-        fluid_factor=1.0,
-        solver="laplace",
-        time_step=TIME_STEP,
-        final_time=None,
+        self, bhe, fluid, m_flow, *, fluid_temperature_c, resistance="multipole", fluid_factor=1.0, solver=None
     ):
         super().__init__(bhe, fluid, m_flow, fluid_temperature_c=fluid_temperature_c)
-        if solver not in SOLVERS:
-            raise ValueError(f"solver must be one of {SOLVERS}, got {solver!r}")
+        solver = XuSpitler.Laplace() if solver is None else solver
+        if not isinstance(solver, (XuSpitler.Laplace, XuSpitler.FiniteVolume)):
+            raise TypeError(f"solver must be XuSpitler.Laplace(...) or XuSpitler.FiniteVolume(...), got {solver!r}")
         self.solver = solver
         if not fluid_factor > 0:
             raise ValueError(f"fluid_factor must be positive, got {fluid_factor!r}")
         self.fluid_factor = float(fluid_factor)
-        if not time_step > 0:
-            raise ValueError(f"time_step must be positive, got {time_step!r}")
-        self.time_step = float(time_step)
-        if final_time is not None and not final_time >= self.time_step:
-            raise ValueError(f"final_time must be at least time_step ({self.time_step:g} s), got {final_time!r}")
-        self._final_time = None if final_time is None else float(final_time)
         if isinstance(resistance, str):
             if resistance not in SOURCES:
                 raise ValueError(f"resistance must be one of {SOURCES} or a ResistanceModel, got {resistance!r}")
@@ -460,50 +490,39 @@ class XuSpitler(STSMethod):
         self.resistance = resistance
 
     @property
-    def final_time(self) -> float:
-        """End of the range [s]: ``final_time`` if given, else the later of 200 h and ``Fo = 200``."""
-        if self._final_time is not None:
-            return self._final_time
+    def end_time(self) -> float:
+        """The end of the model's range [s]: the later of 200 h and ``Fo = 200`` (:func:`integration_end`)."""
         return integration_end(self.borehole.radius_m, self.soil.thermal_diffusivity_m2_per_s)
 
-    def g_function(self, lntts):
-        """The g-function at ``lntts``.
+    def g_function(self):
+        """The g-function ``(lntts, g)`` on the solver's times.
 
-        ``"laplace"``: evaluated exactly at each time.  ``"finite_volume"``: linearly
-        interpolated between the steps (Yavuzturk & Spitler 1999).  Raises ``ValueError`` for
-        times outside the range: from the first step to ``final_time`` (for the finite volume,
-        the first step reaching it).
+        ``XuSpitler.Laplace``: exactly, at its ``lntts`` (default: the Claesson & Javed grid).
+        ``XuSpitler.FiniteVolume``: at the end of every step, up to the last step not past its
+        ``final_time_s``.  Raises ``ValueError`` for times past the model's end, the later
+        of 200 h (Yavuzturk & Spitler 1999) and ``Fo = alpha t/r_b^2 = 200``.
         """
-        lntts = np.asarray(lntts, float)
         inputs = self.fv_inputs()
-        if self.solver == "laplace":
-            lo = np.log(self.time_step / self.t_s)
-            hi = np.log(self.final_time / self.t_s)
-        else:
-            native_lntts, g = _radial_fv(inputs, self.time_step, self.final_time)
-            lo, hi = native_lntts[0], native_lntts[-1]
-        tolerance = 1e-9
-        if lntts.size and (lntts.min() < lo - tolerance or lntts.max() > hi + tolerance):
-            end = (
-                "the later of 200 h, Yavuzturk & Spitler 1999, and Fo = alpha t/r_b^2 = 200"
-                if self._final_time is None
-                else f"final_time, {self._final_time:g} s"
-            )
+        end = self.end_time
+        if isinstance(self.solver, XuSpitler.FiniteVolume):
+            final = end if self.solver.final_time_s is None else self.solver.final_time_s
+            if final > end:
+                raise ValueError(
+                    f"final_time_s {final:g} s is past the model's end, {end:g} s (the later of 200 h, "
+                    "Yavuzturk & Spitler 1999, and Fo = alpha t/r_b^2 = 200)."
+                )
+            return _radial_fv(inputs, self.solver.time_step_s, final)
+        lntts = self.solver.lntts
+        if lntts is None:
+            lntts = np.log(claesson_javed_times(TIME_STEP, end) / self.t_s)
+        hi = np.log(end / self.t_s)
+        if lntts.size and lntts.max() > hi + 1e-9:
             raise ValueError(
-                f"Xu & Spitler covers ln(t/t_s) from {lo:.3f} (the first {self.time_step:g} s step) "
-                f"to {hi:.3f} ({end}); got {lntts.min():.3f} to {lntts.max():.3f}."
+                f"Xu & Spitler covers ln(t/t_s) up to {hi:.3f} (the later of 200 h, Yavuzturk & Spitler "
+                f"1999, and Fo = alpha t/r_b^2 = 200); got up to {lntts.max():.3f}."
             )
-        if self.solver == "laplace":
-            return _radial_laplace(inputs, self.t_s * np.exp(lntts)) if lntts.size else np.empty(0)
-        return np.interp(lntts, native_lntts, g)
-
-    def native_branch(self):
-        """The finite-volume model's g-function at every step (``time_step``): ``(lntts, g)``.
-
-        From the first step to the first step that reaches ``final_time``, whatever the
-        ``solver``: the paper's model, for comparison and convergence checks.
-        """
-        return _radial_fv(self.fv_inputs(), self.time_step, self.final_time)
+        g = _radial_laplace(inputs, self.t_s * np.exp(lntts)) if lntts.size else np.empty(0)
+        return lntts, g
 
     def fv_inputs(self) -> _RadialFVInputs:
         """The equivalent single-pipe problem for this borehole, at the fluid's temperature.

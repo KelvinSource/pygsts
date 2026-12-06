@@ -43,29 +43,40 @@ lntts, g = sts_g_function(bhe, fluid, 0.5, fluid_temperature_c=20.0)  # ln(t/t_s
 
 ### 1. Compute the STS g-function
 
-By default `g` is computed on Claesson & Javed's (2012) load-aggregation grid, from 1 minute
-to the end of the short-time range, the later of 200 h and `Fo = αt/r_b² = 200`; pass
-`lntts=` for other times, and `g` alone is returned.
+`sts_g_function` returns `(lntts, g)`, up to the end of the short-time range, the later of
+200 h and `Fo = αt/r_b² = 200`.
 
 The model is Xu & Spitler's (2006): a 1-D radial model of the borehole on an equivalent
 pipe -- fluid, convection layer, tube, grout, soil -- with the real thermal mass of the fluid,
-pipe and grout and the borehole resistance `R_b*`. `solver` selects how it is solved:
+pipe and grout and the borehole resistance `R_b*`. `solver` selects how it is solved, and each
+solver has its own settings, including its times:
 
-- **`"laplace"`** (default): exactly, in the Laplace domain -- each layer a cylindrical shell
-  (Carslaw & Jaeger 1959), chained as a thermal network as Javed & Claesson (2011) do for
-  their composite cylinder, and inverted by AAA rational approximation (Nakatsukasa et al.
-  2018). No time step, no radial grid.
-- **`"finite_volume"`**: the paper's 1-minute fully implicit finite volumes. It converges to
-  the Laplace solution as the step shrinks, and differs from it by about 0.01-0.02 in `g` in
-  the first minutes at 1 minute.
+- **`XuSpitler.Laplace(lntts=None)`** (default): exactly, in the Laplace domain -- each layer a
+  cylindrical shell (Carslaw & Jaeger 1959), chained as a thermal network as Javed & Claesson
+  (2011) do for their composite cylinder, and inverted by AAA rational approximation
+  (Nakatsukasa et al. 2018). No time step, no radial grid: it evaluates `g` at the log-times
+  `lntts` it is given, by default Claesson & Javed's (2012) load-aggregation grid from 1 minute.
+- **`XuSpitler.FiniteVolume(time_step_s=60.0, final_time_s=None)`**: the paper's fully
+  implicit finite volumes, returning `g` at the end of every step, up to the last not past
+  `final_time_s` (default: the end of the range). The default step is the paper's 1 minute;
+  GHEDesigner uses 2 minutes. It converges to the Laplace solution as the step shrinks, and
+  differs from it by about 0.01-0.02 in `g` in the first minutes at 1 minute.
+
+```python
+from pygsts import XuSpitler
+
+lntts, g = sts_g_function(bhe, fluid, 0.5, fluid_temperature_c=20.0, solver=XuSpitler.Laplace(my_lntts))
+lntts, g = sts_g_function(bhe, fluid, 0.5, fluid_temperature_c=20.0,
+                          solver=XuSpitler.FiniteVolume(time_step_s=120.0))
+```
 
 Single U-tubes, double U-tubes (parallel or series) and coaxial exchangers are supported.
-One STS g-function on the default grid (60 points, Apple M5 Max) takes:
+One STS g-function with each solver's defaults (Apple M5 Max) takes:
 
 | Solver | Single U-tube | Double U-tube | Coaxial |
 |---|---|---|---|
-| `"laplace"` (default) | ~2.5 ms | ~3.5 ms | ~2 ms |
-| `"finite_volume"` | ~110 ms | ~110 ms | ~110 ms |
+| `XuSpitler.Laplace()` (default, 60 points) | ~2.5 ms | ~3.5 ms | ~2 ms |
+| `XuSpitler.FiniteVolume()` (every 1-minute step) | ~110 ms | ~110 ms | ~110 ms |
 
 with pygsts' multipole resistances; see `examples/compare_solvers.py`.
 

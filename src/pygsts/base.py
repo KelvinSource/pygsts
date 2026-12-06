@@ -1,5 +1,6 @@
 """The common STS interface: every method produces a g-function ``g(ln(t/t_s))`` from the
-same inputs (``STSMethod``).  Xu & Spitler is the one method today."""
+same inputs (``STSMethod``), on the times its solver chooses or is given.  Xu & Spitler is the
+one method today."""
 
 from __future__ import annotations
 
@@ -34,5 +35,5 @@ class STSMethod(ABC):
         return gfunction.t_s(self.borehole.length_m, self.soil.thermal_diffusivity_m2_per_s)
 
     @abstractmethod
-    def g_function(self, lntts):
-        """Short-time-step g-function at the log-times ``ln(t/t_s)``."""
+    def g_function(self):
+        """Short-time-step g-function ``(lntts, g)``, on the solver's log-times ``ln(t/t_s)``."""
