@@ -11,8 +11,8 @@ from __future__ import annotations
 import numpy as np
 
 from ._inputs import check_heat_exchanger
-from .gfunction import FullScaleGFunction, StitchWarning, claesson_javed_times, stitch, t_s
-from .methods.xu_spitler import XuSpitler, integration_end
+from .gfunction import FullScaleGFunction, StitchWarning, claesson_javed_times, stitch
+from .methods.xu_spitler import XuSpitler
 from .resistance import ResistanceModel, ResistanceWarning, effective_borehole_resistance, resistance_model
 
 __all__ = [
@@ -66,8 +66,8 @@ def sts_g_function(
         the optional ``bhresist`` package, or a model a simulation already holds.
     **options
         Options of Xu & Spitler's model, passed to :class:`~pygsts.methods.xu_spitler.XuSpitler`:
-        ``solver`` (``'laplace'``, the default, or ``'finite_volume'``), ``fluid_factor`` and
-        ``time_step``.  An unknown option raises ``TypeError``.
+        ``solver`` (``'laplace'``, the default, or ``'finite_volume'``), ``fluid_factor``,
+        ``time_step`` and ``final_time``.  An unknown option raises ``TypeError``.
 
     Returns
     -------
@@ -93,12 +93,11 @@ def sts_g_function(
     )
     if lntts is not None:
         return sts.g_function(lntts)
-    lntts = _default_lntts(bhe, sts.time_step)
+    lntts = _default_lntts(sts)
     return lntts, sts.g_function(lntts)
 
 
-def _default_lntts(bhe, time_step):
-    """The default STS grid: Claesson & Javed times from ``time_step`` to the end of the short-time range."""
-    alpha = bhe.soil.thermal_diffusivity_m2_per_s
-    t = claesson_javed_times(time_step, integration_end(bhe.borehole.radius_m, alpha))
-    return np.log(t / t_s(bhe.borehole.length_m, alpha))
+def _default_lntts(sts):
+    """The default STS grid: Claesson & Javed times from the method's ``time_step`` to its ``final_time``."""
+    t = claesson_javed_times(sts.time_step, sts.final_time)
+    return np.log(t / sts.t_s)

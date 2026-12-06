@@ -297,6 +297,34 @@ def test_time_step_sets_the_finite_volume_step_and_the_start_of_the_range(solver
     assert default_lntts[0] == pytest.approx(first)
 
 
+@pytest.mark.parametrize("solver", ["laplace", "finite_volume"])
+def test_final_time_sets_the_end_of_the_range(solver):
+    """GHEDesigner's end, 49 h here: the finite volumes stop at the first step reaching it, and
+    both solvers end their range and default grid there."""
+    final = 49.0 * 3600.0 + 30.0  # not a whole number of steps
+    method = _method(solver=solver, time_step=120.0, final_time=final)
+    inputs = method.fv_inputs()
+    lntts, _ = method.native_branch()
+    seconds = _hours(inputs, lntts) * 3600.0
+    assert final <= seconds[-1] < final + 120.0
+    end = np.log(final / method.t_s)
+    method.g_function(np.array([end]))
+    with pytest.raises(ValueError, match="final_time"):
+        method.g_function(np.array([np.log(seconds[-1] / method.t_s) + 0.1]))
+    default_lntts, _ = sts_g_function(
+        method.bhe, Water(), M_FLOW, fluid_temperature_c=20.0, solver=solver, time_step=120.0, final_time=final
+    )
+    assert default_lntts[-1] <= end + 1e-12
+    # the same early g as running to the default end: the march does not depend on where it stops
+    _, full_g = _method(time_step=120.0).native_branch()
+    np.testing.assert_array_equal(method.native_branch()[1], full_g[: lntts.size])
+
+
+def test_final_time_must_be_at_least_one_step():
+    with pytest.raises(ValueError, match="final_time must be at least time_step"):
+        _method(time_step=120.0, final_time=60.0)
+
+
 def test_sts_g_function_refuses_an_unknown_option():
     with pytest.raises(TypeError, match="time_stpe"):
         sts_g_function(_method().bhe, Water(), M_FLOW, fluid_temperature_c=20.0, time_stpe=120.0)
