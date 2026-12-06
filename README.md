@@ -51,23 +51,23 @@ pipe -- fluid, convection layer, tube, grout, soil -- with the real thermal mass
 pipe and grout and the borehole resistance `R_b*`. `solver` selects how it is solved, and each
 solver has its own settings, including its times:
 
-- **`XuSpitler.Laplace(lntts=None)`** (default): exactly, in the Laplace domain -- each layer a
+- **`xu_spitler.Laplace(lntts=None)`** (default): exactly, in the Laplace domain -- each layer a
   cylindrical shell (Carslaw & Jaeger 1959), chained as a thermal network as Javed & Claesson
   (2011) do for their composite cylinder, and inverted by AAA rational approximation
   (Nakatsukasa et al. 2018). No time step, no radial grid: it evaluates `g` at the log-times
   `lntts` it is given, by default Claesson & Javed's (2012) load-aggregation grid from 1 minute.
-- **`XuSpitler.FiniteVolume(time_step_s=60.0, final_time_s=None)`**: the paper's fully
+- **`xu_spitler.FiniteVolume(time_step_s=60.0, final_time_s=None)`**: the paper's fully
   implicit finite volumes, returning `g` at the end of every step, up to the last not past
   `final_time_s` (default: the end of the range). The default step is the paper's 1 minute;
   GHEDesigner uses 2 minutes. It converges to the Laplace solution as the step shrinks, and
   differs from it by about 0.01-0.02 in `g` in the first minutes at 1 minute.
 
 ```python
-from pygsts import XuSpitler
+from pygsts import xu_spitler
 
-lntts, g = sts_g_function(bhe, fluid, 0.5, fluid_temperature_c=20.0, solver=XuSpitler.Laplace(my_lntts))
+lntts, g = sts_g_function(bhe, fluid, 0.5, fluid_temperature_c=20.0, solver=xu_spitler.Laplace(my_lntts))
 lntts, g = sts_g_function(bhe, fluid, 0.5, fluid_temperature_c=20.0,
-                          solver=XuSpitler.FiniteVolume(time_step_s=120.0))
+                          solver=xu_spitler.FiniteVolume(time_step_s=120.0))
 ```
 
 Single U-tubes, double U-tubes (parallel or series) and coaxial exchangers are supported.
@@ -75,8 +75,8 @@ One STS g-function with each solver's defaults (Apple M5 Max) takes:
 
 | Solver | Single U-tube | Double U-tube | Coaxial |
 |---|---|---|---|
-| `XuSpitler.Laplace()` (default, 60 points) | ~2.5 ms | ~3.5 ms | ~2 ms |
-| `XuSpitler.FiniteVolume()` (every 1-minute step) | ~110 ms | ~110 ms | ~110 ms |
+| `xu_spitler.Laplace()` (default, 60 points) | ~2.5 ms | ~3.5 ms | ~2 ms |
+| `xu_spitler.FiniteVolume()` (every 1-minute step) | ~110 ms | ~110 ms | ~110 ms |
 
 with pygsts' multipole resistances; see `examples/compare_solvers.py`.
 
@@ -89,13 +89,13 @@ the fluid's heat capacity for fluid outside the borehole (Xu & Spitler 2006).
 A simulator builds one load-aggregation grid from 1 minute and computes both branches on it:
 the STS up to the end of the short-time range, the LTS past 1 hour (pygfunction is not stable
 at shorter times). `stitch` then gives `g` on the whole grid. Share the grid between the two
-branches and pass it to the STS explicitly; it is also the grid `XuSpitler.Laplace()` defaults
+branches and pass it to the STS explicitly; it is also the grid `xu_spitler.Laplace()` defaults
 to, so the default gives the same result:
 
 ```python
 import numpy as np
 import pygfunction as gt
-from pygsts import XuSpitler, stitch, sts_end_time, sts_g_function
+from pygsts import stitch, sts_end_time, sts_g_function, xu_spitler
 
 load_agg = gt.load_aggregation.ClaessonJaved(60.0, t_max)
 t = load_agg.get_times_for_simulation()
@@ -103,7 +103,7 @@ lntts = np.log(t / t_s)
 lts_i = t > 3600.0
 g_lts = gt.gfunction.gFunction(field, alpha, time=t[lts_i])                         # once
 sts_end = sts_end_time(bhe)                                                         # the STS range [s]
-solver = XuSpitler.Laplace(lntts[t <= sts_end])
+solver = xu_spitler.Laplace(lntts[t <= sts_end])
 sts = sts_g_function(bhe, fluid, m_flow, fluid_temperature_c=T, solver=solver)      # per flow rate
 full = stitch(sts, (np.log(g_lts.time / t_s), g_lts.gFunc))                         # full.g is on t
 ```

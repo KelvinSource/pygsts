@@ -1,7 +1,7 @@
 """The public API: everything ``pygsts`` exports is defined or re-exported here.
 
-1. Compute an STS g-function: :func:`sts_g_function`, with a solver from :class:`XuSpitler`
-   (``XuSpitler.Laplace`` or ``XuSpitler.FiniteVolume``), on times up to :func:`sts_end_time`.
+1. Compute an STS g-function: :func:`sts_g_function`, with a solver from :mod:`xu_spitler`
+   (``xu_spitler.Laplace`` or ``xu_spitler.FiniteVolume``), on times up to :func:`sts_end_time`.
 2. Stitch it onto an LTS g-function: :func:`stitch` (defined in :mod:`pygsts.gfunction`).
 
 Borehole resistances: :func:`resistance_model` (defined in :mod:`pygsts.resistance`).
@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from ._inputs import check_heat_exchanger
 from .gfunction import FullScaleGFunction, StitchWarning, stitch
+from .methods import xu_spitler
 from .methods.xu_spitler import XuSpitler
 from .resistance import ResistanceModel, ResistanceWarning, effective_borehole_resistance, resistance_model
 
@@ -19,12 +20,12 @@ __all__ = [
     "ResistanceModel",
     "ResistanceWarning",
     "StitchWarning",
-    "XuSpitler",
     "effective_borehole_resistance",
     "resistance_model",
     "stitch",
     "sts_end_time",
     "sts_g_function",
+    "xu_spitler",
 ]
 
 
@@ -56,15 +57,15 @@ def sts_g_function(
         Borehole mass flow rate [kg/s].
     fluid_temperature_c : float
         Fluid temperature [degC] at which its properties are evaluated.
-    solver : XuSpitler.Laplace or XuSpitler.FiniteVolume, optional
+    solver : xu_spitler.Laplace or xu_spitler.FiniteVolume, optional
         How the model is solved, and on which times:
 
-        - ``XuSpitler.Laplace(lntts=None)`` (default): exactly, in the Laplace domain, at the
+        - ``xu_spitler.Laplace(lntts=None)`` (default): exactly, in the Laplace domain, at the
           log-times ``lntts = ln(t/t_s)``, ``t_s = H^2/(9 alpha_soil)``; by default Claesson &
           Javed's (2012) grid from 60 s to the end of the range, the start of a
           load-aggregation grid with 1-minute steps (pygfunction's ``ClaessonJaved(60, t_max)``).
           About 2 ms.
-        - ``XuSpitler.FiniteVolume(time_step_s=60.0, final_time_s=None)``: the paper's finite
+        - ``xu_spitler.FiniteVolume(time_step_s=60.0, final_time_s=None)``: the paper's finite
           volumes, at the end of every step up to the last not past ``final_time_s``
           (default: the end of the range).  They converge to the Laplace solution as the step
           shrinks.

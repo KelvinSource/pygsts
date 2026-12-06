@@ -28,7 +28,7 @@ import pygfunction as gt
 from bhtypes import Borehole, BoreholeHeatExchanger, Grout, SingleUTube, Soil, Tube
 from scp.water import Water
 
-from pygsts import XuSpitler, effective_borehole_resistance, stitch, sts_end_time, sts_g_function
+from pygsts import effective_borehole_resistance, stitch, sts_end_time, sts_g_function, xu_spitler
 
 # --- borehole and ground -----------------------------------------------------
 H, D, r_b = 100.0, 2.0, 0.075  # length, buried depth, radius [m]
@@ -48,9 +48,9 @@ lntts = np.log(t / t_s)
 
 # --- STS: pygsts Xu & Spitler, per mass flow rate -----------------------------
 # on the shared grid, up to the end of the STS range (Laplace refuses times past it);
-# the Laplace solver's default, XuSpitler.Laplace(), is this same grid
+# the Laplace solver's default, xu_spitler.Laplace(), is this same grid
 sts_end = sts_end_time(bhe)  # the end of the STS range [s]
-sts_solver = XuSpitler.Laplace(lntts[t <= sts_end])
+sts_solver = xu_spitler.Laplace(lntts[t <= sts_end])
 lntts_sts, g_sts = sts_g_function(bhe, fluid, m_flow, fluid_temperature_c=T_fluid, solver=sts_solver)
 
 # --- LTS: pygfunction, once (flow-independent), on the grid past one hour ------

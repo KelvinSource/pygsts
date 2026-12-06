@@ -17,7 +17,7 @@ from bhtypes import Borehole, BoreholeHeatExchanger, Grout, Soil
 from pygfunction.utilities import time_ClaessonJaved
 from scp.water import Water
 
-from pygsts import StitchWarning, stitch, sts_g_function
+from pygsts import StitchWarning, stitch, sts_g_function, xu_spitler
 from pygsts.methods.xu_spitler import XuSpitler, _radial_laplace
 
 H, R_B, BURIED_DEPTH = 100.0, 0.075, 2.0
@@ -49,7 +49,7 @@ def sts(m_flow, solver=None, grout=GROUT):
     return sts_g_function(bhe, FLUID, m_flow, fluid_temperature_c=T_FLUID, solver=solver)
 
 
-@pytest.mark.parametrize("solver", [XuSpitler.Laplace(), XuSpitler.FiniteVolume()], ids=["laplace", "finite_volume"])
+@pytest.mark.parametrize("solver", [xu_spitler.Laplace(), xu_spitler.FiniteVolume()], ids=["laplace", "finite_volume"])
 def test_branches_cross_once_and_the_stitch_switches_there(solver):
     r = stitch(sts(0.5, solver), LTS)
     assert r.crossed is True
@@ -126,14 +126,14 @@ def test_xu_spitler_refuses_times_beyond_its_range():
     """Xu & Spitler runs to max(200 h, Fo = 200) and refuses to extrapolate past it."""
     end = np.log(200 * R_B**2 / ALPHA / T_S)  # Fo = 200 is later than 200 h here
     args = (BHE, FLUID, 0.5)
-    sts_g_function(*args, fluid_temperature_c=T_FLUID, solver=XuSpitler.Laplace(np.array([end])))
+    sts_g_function(*args, fluid_temperature_c=T_FLUID, solver=xu_spitler.Laplace(np.array([end])))
     with pytest.raises(ValueError, match="Fo = alpha t/r_b\\^2 = 200"):
-        sts_g_function(*args, fluid_temperature_c=T_FLUID, solver=XuSpitler.Laplace(np.array([end + 0.1])))
+        sts_g_function(*args, fluid_temperature_c=T_FLUID, solver=xu_spitler.Laplace(np.array([end + 0.1])))
 
 
 def _short_xu_spitler():
     """Xu & Spitler's branch cut at 200 h, before the crossover (Fo ~ 110 here)."""
-    lntts, g = XuSpitler(BHE, FLUID, 0.5, fluid_temperature_c=T_FLUID, solver=XuSpitler.FiniteVolume()).g_function()
+    lntts, g = XuSpitler(BHE, FLUID, 0.5, fluid_temperature_c=T_FLUID, solver=xu_spitler.FiniteVolume()).g_function()
     short = lntts <= LNTTS_200H
     return lntts[short], g[short]
 

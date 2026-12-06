@@ -20,7 +20,7 @@ from scp.propylene_glycol import PropyleneGlycol
 from scp.water import Water
 
 import pygsts
-from pygsts import resistance_model, sts_g_function
+from pygsts import resistance_model, sts_g_function, xu_spitler
 from pygsts.fluid import reynolds_number
 from pygsts.methods.xu_spitler import XuSpitler
 from pygsts.resistance import BhresistResistance, MultipoleResistance
@@ -115,11 +115,11 @@ def test_resistances_positive_and_flow_dependent(name):
 def test_xu_spitler_runs_on_bhresist_resistances(name):
     args = (BoreholeHeatExchanger(BOREHOLE, PIPES[name], GROUT, SOIL), FLUID, M_FLOW)
     lntts = np.linspace(-16.0, -12.0, 7)
-    _, g = sts_g_function(*args, fluid_temperature_c=T_FLUID, solver=XuSpitler.Laplace(lntts), resistance="bhresist")
+    _, g = sts_g_function(*args, fluid_temperature_c=T_FLUID, solver=xu_spitler.Laplace(lntts), resistance="bhresist")
     assert np.all(np.isfinite(g)) and np.all(np.diff(g) > 0)
     # the resistance source changes the borehole's interior only: at the end of the branch,
     # with the borehole near steady state, the two curves are close
-    fv = XuSpitler.FiniteVolume()
+    fv = xu_spitler.FiniteVolume()
     end_bhr = XuSpitler(*args, fluid_temperature_c=T_FLUID, resistance="bhresist", solver=fv).g_function()[1][-1]
     end_multipole = XuSpitler(*args, fluid_temperature_c=T_FLUID, solver=fv).g_function()[1][-1]
     assert abs(end_bhr - end_multipole) < 0.1
@@ -133,7 +133,7 @@ def test_double_u_inlet_arrangement_reaches_bhresist():
 def test_series_double_u_tube_falls_back_to_multipole():
     pipe = _double_u(flow="series")
     bhe = BoreholeHeatExchanger(BOREHOLE, pipe, GROUT, SOIL)
-    at = XuSpitler.Laplace(np.array([-10.0]))
+    at = xu_spitler.Laplace(np.array([-10.0]))
     with pytest.warns(pygsts.ResistanceWarning, match="series double U-tubes"):
         model = _model(pipe)
     assert model.source == "multipole"

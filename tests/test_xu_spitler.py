@@ -14,8 +14,8 @@
   first order; with no thermal mass it is the cylindrical heat source; ``Z(s) -> Z(0)``, the
   regions' steady resistances in series.
 - **Fluid factor** (Xu & Spitler 2006): more fluid thermal mass slows the early response only.
-- **Solvers and their times**: ``XuSpitler.Laplace`` evaluates exactly at the ``lntts`` it is
-  given; ``XuSpitler.FiniteVolume`` returns one value per step (1 minute by default, Xu 2007).
+- **Solvers and their times**: ``xu_spitler.Laplace`` evaluates exactly at the ``lntts`` it is
+  given; ``xu_spitler.FiniteVolume`` returns one value per step (1 minute by default, Xu 2007).
   Both stop at ``max(200 h, Fo = 200)`` (Yavuzturk & Spitler 1999; Fo = 200 is pygsts'
   extension, past the crossover with the line source).
 """
@@ -30,7 +30,7 @@ from scipy.integrate import quad
 from scipy.special import j1, y1
 from scp.water import Water
 
-from pygsts import sts_g_function
+from pygsts import sts_g_function, xu_spitler
 from pygsts.methods.xu_spitler import (
     N_FLUID,
     SHORT_TIME_STEP_RANGE,
@@ -54,8 +54,8 @@ PIPES = {
 }
 
 
-FV = XuSpitler.FiniteVolume
-LAPLACE = XuSpitler.Laplace
+FV = xu_spitler.FiniteVolume
+LAPLACE = xu_spitler.Laplace
 
 
 def _method(pipe="single_u", **options):

@@ -7,7 +7,8 @@ from bhtypes import Borehole, BoreholeHeatExchanger, Grout, Soil
 from scp.propylene_glycol import PropyleneGlycol
 
 import pygsts
-from pygsts import XuSpitler, sts_end_time, sts_g_function
+from pygsts import sts_end_time, sts_g_function, xu_spitler
+from pygsts.methods.xu_spitler import XuSpitler
 
 
 def _inputs(pipe=None):
@@ -19,7 +20,7 @@ def _inputs(pipe=None):
 
 def _sts(bhe, fluid, m_flow, lntts, **kwargs):
     """``g`` from ``sts_g_function``, solved exactly at ``lntts``, with the fluid at 20 degC."""
-    return sts_g_function(bhe, fluid, m_flow, fluid_temperature_c=20.0, solver=XuSpitler.Laplace(lntts), **kwargs)[1]
+    return sts_g_function(bhe, fluid, m_flow, fluid_temperature_c=20.0, solver=xu_spitler.Laplace(lntts), **kwargs)[1]
 
 
 def _coaxial():
@@ -30,7 +31,7 @@ def test_public_api():
     assert set(pygsts.__all__) == {
         "sts_g_function",  # 1. compute the STS, its range, and its method's solvers
         "sts_end_time",
-        "XuSpitler",
+        "xu_spitler",
         "stitch",  # 2. stitch it onto an LTS
         "FullScaleGFunction",
         "StitchWarning",
@@ -42,8 +43,11 @@ def test_public_api():
     # everything comes from pygsts.api
     assert set(pygsts.api.__all__) == set(pygsts.__all__)
     assert all(getattr(pygsts, name) is getattr(pygsts.api, name) for name in pygsts.__all__)
+    # a method is a module whose public names are its solvers; its model class is internal
+    assert pygsts.xu_spitler is pygsts.methods.xu_spitler
+    assert set(pygsts.xu_spitler.__all__) == {"Laplace", "FiniteVolume"}
     # internals live in their modules
-    for name in ("STSMethod", "reynolds_number"):
+    for name in ("STSMethod", "XuSpitler", "reynolds_number"):
         assert not hasattr(pygsts, name)
     # the input types belong to BHTypes and SecondaryCoolantProps, and are not re-exported
     for name in ("Borehole", "Fluid", "Grout", "Soil", "SingleUTube", "DoubleUTube", "Coaxial", "Pipe"):
@@ -73,7 +77,7 @@ def test_fluid_temperature_is_required():
 
 @pytest.mark.parametrize(
     "solver",
-    [XuSpitler.Laplace(np.array([-14.0, -12.0])), XuSpitler.FiniteVolume(final_time_s=3600.0)],
+    [xu_spitler.Laplace(np.array([-14.0, -12.0])), xu_spitler.FiniteVolume(final_time_s=3600.0)],
     ids=["laplace", "finite_volume"],
 )
 def test_utube_solvers_run(solver):
@@ -83,7 +87,7 @@ def test_utube_solvers_run(solver):
 
 @pytest.mark.parametrize("solver", ["laplace", "finite_volume", "crank_nicolson"])
 def test_a_solver_is_one_of_xu_spitlers_not_a_name(solver):
-    with pytest.raises(TypeError, match=r"solver must be XuSpitler\.Laplace\(\.\.\.\) or XuSpitler\.FiniteVolume"):
+    with pytest.raises(TypeError, match=r"solver must be xu_spitler\.Laplace\(\.\.\.\) or xu_spitler\.FiniteVolume"):
         sts_g_function(*_inputs(), fluid_temperature_c=20.0, solver=solver)
 
 
@@ -91,7 +95,7 @@ def test_default_is_xu_spitler_laplace_with_multipole_resistances():
     bhe, fluid, m_flow = _inputs()
     lntts, g = sts_g_function(bhe, fluid, m_flow, fluid_temperature_c=20.0)
     expected = sts_g_function(
-        bhe, fluid, m_flow, fluid_temperature_c=20.0, solver=XuSpitler.Laplace(), resistance="multipole"
+        bhe, fluid, m_flow, fluid_temperature_c=20.0, solver=xu_spitler.Laplace(), resistance="multipole"
     )
     np.testing.assert_array_equal(lntts, expected[0])
     np.testing.assert_array_equal(g, expected[1])
@@ -145,7 +149,7 @@ def test_runs_without_pygfunction():
         tube = Tube(0.0274, 0.0334, 0.42, 1.5e6)
         pipes = (SingleUTube(tube, 0.032), DoubleUTube(tube, 0.0266, flow="series"),
                  Coaxial(Tube(0.044, 0.05, 0.4, 1.5e6), Tube(0.097, 0.11, 0.4, 1.5e6)))
-        solvers = (pygsts.XuSpitler.Laplace(np.array([-14.0, -12.0])), pygsts.XuSpitler.FiniteVolume(final_time_s=3600.0))
+        solvers = (pygsts.xu_spitler.Laplace(np.array([-14.0, -12.0])), pygsts.xu_spitler.FiniteVolume(final_time_s=3600.0))
         for pipe in pipes:
             for solver in solvers:
                 bhe = BoreholeHeatExchanger(parts[0], pipe, parts[1], parts[2])

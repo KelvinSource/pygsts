@@ -15,7 +15,7 @@ import numpy as np
 from bhtypes import Borehole, BoreholeHeatExchanger, Coaxial, DoubleUTube, Grout, SingleUTube, Soil, Tube
 from scp.water import Water
 
-from pygsts import XuSpitler, sts_g_function
+from pygsts import sts_g_function, xu_spitler
 
 bore, grout, soil = Borehole(100.0, 0.15), Grout(1.5, 3.9e6), Soil(2.0, 2.5e6)
 fluid, T_fluid, m_flow = Water(), 20.0, 0.5  # degC, kg/s
@@ -34,14 +34,14 @@ fig, axes = plt.subplots(1, 2, figsize=(11.0, 4.4))
 for (label, pipe), color in zip(pipes.items(), ("#0072B2", "#E69F00", "#009E73"), strict=True):
     bhe = BoreholeHeatExchanger(bore, pipe, grout, soil)
     result, ms = {}, {}
-    for name, solver in (("laplace", XuSpitler.Laplace()), ("finite_volume", XuSpitler.FiniteVolume())):
+    for name, solver in (("laplace", xu_spitler.Laplace()), ("finite_volume", xu_spitler.FiniteVolume())):
         t0 = time.perf_counter()
         result[name] = sts_g_function(bhe, fluid, m_flow, fluid_temperature_c=T_fluid, solver=solver)
         ms[name] = 1e3 * (time.perf_counter() - t0)
     (lntts, g_l), (fv_lntts, g_fv) = result["laplace"], result["finite_volume"]
     # the exact solution at the end of every finite-volume step, to compare them point by point
     _, g_l_at_steps = sts_g_function(
-        bhe, fluid, m_flow, fluid_temperature_c=T_fluid, solver=XuSpitler.Laplace(fv_lntts)
+        bhe, fluid, m_flow, fluid_temperature_c=T_fluid, solver=xu_spitler.Laplace(fv_lntts)
     )
     print(
         f"{label:26s} Laplace {ms['laplace']:6.1f} ms, finite volume {ms['finite_volume']:6.1f} ms, "

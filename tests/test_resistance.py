@@ -11,7 +11,7 @@ from bhtypes import Borehole, BoreholeHeatExchanger, Grout, Soil
 from scp.propylene_glycol import PropyleneGlycol
 from scp.water import Water
 
-from pygsts import effective_borehole_resistance
+from pygsts import effective_borehole_resistance, xu_spitler
 from pygsts.methods.xu_spitler import XuSpitler
 
 BORE = Borehole(100.0, 0.15)
@@ -114,7 +114,7 @@ class _ConstantResistance:
 def test_xu_spitler_accepts_a_model_object():
     pipe, fluid = GEOMS["single"], Water()
     builtin = resistance_model(BoreholeHeatExchanger(BORE, pipe, GROUT, SOIL), fluid)
-    at = XuSpitler.Laplace(np.linspace(-16.0, -12.0, 5))  # below t_b
+    at = xu_spitler.Laplace(np.linspace(-16.0, -12.0, 5))  # below t_b
     by_name = XuSpitler(
         BoreholeHeatExchanger(BORE, pipe, GROUT, SOIL), fluid, 0.5, fluid_temperature_c=20.0, solver=at
     ).g_function()[1]
