@@ -56,7 +56,7 @@ lntts_sts, g_sts = sts_g_function(bhe, fluid, m_flow, fluid_temperature_c=T_flui
 # --- LTS: pygfunction, once (flow-independent), on the grid past one hour ------
 B = 6.0  # borehole spacing [m]
 lts_i = t > 3600.0
-field = gt.boreholes.rectangle_field(2, 2, B, B, H, D, r_b)
+field = gt.borefield.Borefield.rectangle_field(2, 2, B, B, H, D, r_b)
 g_lts = gt.gfunction.gFunction(field, alpha, time=t[lts_i], options={"disp": False})
 
 # --- stitch where they cross, then hand g on the whole grid to the aggregation --
