@@ -297,6 +297,11 @@ def test_time_step_sets_the_finite_volume_step_and_the_start_of_the_range(solver
     assert default_lntts[0] == pytest.approx(first)
 
 
+def test_sts_g_function_refuses_an_unknown_option():
+    with pytest.raises(TypeError, match="time_stpe"):
+        sts_g_function(_method().bhe, Water(), M_FLOW, fluid_temperature_c=20.0, time_stpe=120.0)
+
+
 def test_time_step_must_be_positive():
     with pytest.raises(ValueError, match="time_step must be positive"):
         _method(time_step=0.0)

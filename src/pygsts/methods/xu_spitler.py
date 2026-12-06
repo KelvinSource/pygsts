@@ -398,11 +398,22 @@ SOLVERS = ("laplace", "finite_volume")
 class XuSpitler(STSMethod):
     """Xu & Spitler's (2006) layered radial model of the borehole: see the module docstring.
 
-    ``solver`` is ``"laplace"`` (default; exact) or ``"finite_volume"`` (the paper's
-    1-minute model).  ``resistance`` selects the borehole and convective resistances, and
-    ``fluid_factor`` multiplies the fluid's heat capacity.  ``time_step`` [s] is the
-    finite-volume step and the start of the range, for both solvers; the default is the
-    paper's 1 minute.
+    The borehole, fluid, flow and fluid temperature are as for :func:`pygsts.sts_g_function`.
+
+    Parameters
+    ----------
+    resistance : {'multipole', 'bhresist'} or ResistanceModel
+        Source of the borehole and convective resistances.
+    fluid_factor : float
+        Multiplier on the fluid's heat capacity, for fluid outside the borehole (Xu & Spitler
+        2006); 1 (default) is the borehole's own fluid.
+    solver : {'laplace', 'finite_volume'}
+        ``'laplace'`` (default): the model solved exactly in the Laplace domain, about 2 ms.
+        ``'finite_volume'``: the paper's finite volumes, which converge to it.
+    time_step : float
+        Step [s] of the finite-volume solver, and the start of the range (and of
+        :func:`pygsts.sts_g_function`'s default grid) for both solvers.  Default: the paper's
+        60 s (Xu 2007, Table 4.3); GHEDesigner uses 120 s.
     """
 
     SUPPORTED_GEOMETRIES = (SingleUTube, DoubleUTube, Coaxial)

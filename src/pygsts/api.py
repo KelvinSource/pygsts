@@ -12,7 +12,7 @@ import numpy as np
 
 from ._inputs import check_heat_exchanger
 from .gfunction import FullScaleGFunction, StitchWarning, claesson_javed_times, stitch, t_s
-from .methods.xu_spitler import TIME_STEP, XuSpitler, integration_end
+from .methods.xu_spitler import XuSpitler, integration_end
 from .resistance import ResistanceModel, ResistanceWarning, effective_borehole_resistance, resistance_model
 
 __all__ = [
@@ -34,10 +34,8 @@ def sts_g_function(
     *,
     fluid_temperature_c,
     lntts=None,
-    solver="laplace",
     resistance="multipole",
-    fluid_factor=1.0,
-    time_step=TIME_STEP,
+    **options,
 ):
     """Short-time-step g-function ``g(ln(t/t_s))``, by Xu & Spitler's (2006) model.
 
@@ -63,18 +61,13 @@ def sts_g_function(
         evaluate ``g``.  Default: Claesson & Javed's (2012) geometrically expanding grid, from
         1 minute to the end of the range: the start of a load-aggregation grid with 1-minute
         steps (pygfunction's ``ClaessonJaved(60, t_max)``).
-    solver : {'laplace', 'finite_volume'}
-        ``'laplace'`` (default): the model solved exactly in the Laplace domain, about 2 ms.
-        ``'finite_volume'``: the paper's 1-minute finite volumes, which converge to it.
     resistance : {'multipole', 'bhresist'} or ResistanceModel
         Source of the borehole and convective resistances: pygsts' multipole method (default),
         the optional ``bhresist`` package, or a model a simulation already holds.
-    fluid_factor : float
-        Multiplier on the fluid's heat capacity, for fluid outside the borehole (Xu & Spitler
-        2006); 1 (default) is the borehole's own fluid.
-    time_step : float
-        Step [s] of the finite-volume solver, and the start of the range and of the default
-        grid, for both solvers.  Default: the paper's 60 s (Xu 2007); GHEDesigner uses 120 s.
+    **options
+        Options of Xu & Spitler's model, passed to :class:`~pygsts.methods.xu_spitler.XuSpitler`:
+        ``solver`` (``'laplace'``, the default, or ``'finite_volume'``), ``fluid_factor`` and
+        ``time_step``.  An unknown option raises ``TypeError``.
 
     Returns
     -------
@@ -85,7 +78,8 @@ def sts_g_function(
     Raises
     ------
     TypeError
-        If the inputs are not a BHTypes heat exchanger and a SecondaryCoolantProps fluid.
+        If the inputs are not a BHTypes heat exchanger and a SecondaryCoolantProps fluid, or an
+        option is unknown.
     ValueError
         If ``solver`` or ``resistance`` is unknown, or ``lntts`` is outside the range.
     """
@@ -95,17 +89,15 @@ def sts_g_function(
         m_flow,
         fluid_temperature_c=fluid_temperature_c,
         resistance=resistance,
-        fluid_factor=fluid_factor,
-        solver=solver,
-        time_step=time_step,
+        **options,
     )
     if lntts is not None:
         return sts.g_function(lntts)
-    lntts = _default_lntts(bhe, time_step)
+    lntts = _default_lntts(bhe, sts.time_step)
     return lntts, sts.g_function(lntts)
 
 
-def _default_lntts(bhe, time_step=TIME_STEP):
+def _default_lntts(bhe, time_step):
     """The default STS grid: Claesson & Javed times from ``time_step`` to the end of the short-time range."""
     alpha = bhe.soil.thermal_diffusivity_m2_per_s
     t = claesson_javed_times(time_step, integration_end(bhe.borehole.radius_m, alpha))
