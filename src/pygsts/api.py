@@ -37,6 +37,7 @@ def sts_g_function(
     solver="laplace",
     resistance="multipole",
     fluid_factor=1.0,
+    time_step=TIME_STEP,
 ):
     """Short-time-step g-function ``g(ln(t/t_s))``, by Xu & Spitler's (2006) model.
 
@@ -71,6 +72,9 @@ def sts_g_function(
     fluid_factor : float
         Multiplier on the fluid's heat capacity, for fluid outside the borehole (Xu & Spitler
         2006); 1 (default) is the borehole's own fluid.
+    time_step : float
+        Step [s] of the finite-volume solver, and the start of the range and of the default
+        grid, for both solvers.  Default: the paper's 60 s (Xu 2007); GHEDesigner uses 120 s.
 
     Returns
     -------
@@ -93,15 +97,16 @@ def sts_g_function(
         resistance=resistance,
         fluid_factor=fluid_factor,
         solver=solver,
+        time_step=time_step,
     )
     if lntts is not None:
         return sts.g_function(lntts)
-    lntts = _default_lntts(bhe)
+    lntts = _default_lntts(bhe, time_step)
     return lntts, sts.g_function(lntts)
 
 
-def _default_lntts(bhe):
-    """The default STS grid: Claesson & Javed times from 1 minute to the end of the short-time range."""
+def _default_lntts(bhe, time_step=TIME_STEP):
+    """The default STS grid: Claesson & Javed times from ``time_step`` to the end of the short-time range."""
     alpha = bhe.soil.thermal_diffusivity_m2_per_s
-    t = claesson_javed_times(TIME_STEP, integration_end(bhe.borehole.radius_m, alpha))
+    t = claesson_javed_times(time_step, integration_end(bhe.borehole.radius_m, alpha))
     return np.log(t / t_s(bhe.borehole.length_m, alpha))

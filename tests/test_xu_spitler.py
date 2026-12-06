@@ -279,6 +279,29 @@ def test_refuses_times_outside_its_range(solver):
         method.g_function(np.array([first - 0.1]))
 
 
+@pytest.mark.parametrize("solver", ["laplace", "finite_volume"])
+def test_time_step_sets_the_finite_volume_step_and_the_start_of_the_range(solver):
+    """GHEDesigner's 120 s step: the finite volumes march at it, and both solvers start there."""
+    method = _method(solver=solver, time_step=120.0)
+    inputs = method.fv_inputs()
+    lntts, _ = method.native_branch()
+    np.testing.assert_allclose(_hours(inputs, lntts) * 3600.0, 120.0 * np.arange(1, lntts.size + 1), rtol=1e-12)
+    np.testing.assert_array_equal(lntts, _radial_fv(inputs, time_step=120.0)[0])
+    first = np.log(120.0 / method.t_s)
+    method.g_function(np.array([first]))
+    with pytest.raises(ValueError, match="first 120 s step"):
+        method.g_function(np.array([np.log(TIME_STEP / method.t_s)]))
+    default_lntts, _ = sts_g_function(
+        method.bhe, Water(), M_FLOW, fluid_temperature_c=20.0, solver=solver, time_step=120.0
+    )
+    assert default_lntts[0] == pytest.approx(first)
+
+
+def test_time_step_must_be_positive():
+    with pytest.raises(ValueError, match="time_step must be positive"):
+        _method(time_step=0.0)
+
+
 def test_cylinder_source_reference_reaches_the_line_source():
     """The reference itself: at long times the cylinder source approaches the line source."""
     fourier = 1e4

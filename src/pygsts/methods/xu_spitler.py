@@ -400,13 +400,24 @@ class XuSpitler(STSMethod):
 
     ``solver`` is ``"laplace"`` (default; exact) or ``"finite_volume"`` (the paper's
     1-minute model).  ``resistance`` selects the borehole and convective resistances, and
-    ``fluid_factor`` multiplies the fluid's heat capacity.
+    ``fluid_factor`` multiplies the fluid's heat capacity.  ``time_step`` [s] is the
+    finite-volume step and the start of the range, for both solvers; the default is the
+    paper's 1 minute.
     """
 
     SUPPORTED_GEOMETRIES = (SingleUTube, DoubleUTube, Coaxial)
 
     def __init__(
-        self, bhe, fluid, m_flow, *, fluid_temperature_c, resistance="multipole", fluid_factor=1.0, solver="laplace"
+        self,
+        bhe,
+        fluid,
+        m_flow,
+        *,
+        fluid_temperature_c,
+        resistance="multipole",
+        fluid_factor=1.0,
+        solver="laplace",
+        time_step=TIME_STEP,
     ):
         super().__init__(bhe, fluid, m_flow, fluid_temperature_c=fluid_temperature_c)
         if solver not in SOLVERS:
@@ -415,6 +426,9 @@ class XuSpitler(STSMethod):
         if not fluid_factor > 0:
             raise ValueError(f"fluid_factor must be positive, got {fluid_factor!r}")
         self.fluid_factor = float(fluid_factor)
+        if not time_step > 0:
+            raise ValueError(f"time_step must be positive, got {time_step!r}")
+        self.time_step = float(time_step)
         if isinstance(resistance, str):
             if resistance not in SOURCES:
                 raise ValueError(f"resistance must be one of {SOURCES} or a ResistanceModel, got {resistance!r}")
@@ -429,22 +443,22 @@ class XuSpitler(STSMethod):
         """The g-function at ``lntts``.
 
         ``"laplace"``: evaluated exactly at each time.  ``"finite_volume"``: linearly
-        interpolated between the 1-minute steps (Yavuzturk & Spitler 1999).  Raises
-        ``ValueError`` for times outside the range: from the first 1-minute step to the later
-        of 200 h and ``Fo = 200`` (for the finite volume, the first step reaching it).
+        interpolated between the steps (Yavuzturk & Spitler 1999).  Raises ``ValueError`` for
+        times outside the range: from the first step to the later of 200 h and ``Fo = 200``
+        (for the finite volume, the first step reaching it).
         """
         lntts = np.asarray(lntts, float)
         inputs = self.fv_inputs()
         if self.solver == "laplace":
-            lo = np.log(TIME_STEP / self.t_s)
+            lo = np.log(self.time_step / self.t_s)
             hi = np.log(integration_end(inputs.r_b, inputs.soil_k / inputs.soil_rho_cp) / self.t_s)
         else:
-            native_lntts, g = _radial_fv(inputs)
+            native_lntts, g = _radial_fv(inputs, self.time_step)
             lo, hi = native_lntts[0], native_lntts[-1]
         tolerance = 1e-9
         if lntts.size and (lntts.min() < lo - tolerance or lntts.max() > hi + tolerance):
             raise ValueError(
-                f"Xu & Spitler covers ln(t/t_s) from {lo:.3f} (the first {TIME_STEP:g} s step) "
+                f"Xu & Spitler covers ln(t/t_s) from {lo:.3f} (the first {self.time_step:g} s step) "
                 f"to {hi:.3f} (the later of 200 h, Yavuzturk & Spitler 1999, and "
                 f"Fo = alpha t/r_b^2 = 200); got {lntts.min():.3f} to {lntts.max():.3f}."
             )
@@ -453,12 +467,12 @@ class XuSpitler(STSMethod):
         return np.interp(lntts, native_lntts, g)
 
     def native_branch(self):
-        """The finite-volume model's g-function at every 1-minute step: ``(lntts, g)``.
+        """The finite-volume model's g-function at every step (``time_step``): ``(lntts, g)``.
 
         From the first step to the first step that reaches ``max(200 h, Fo = 200)``, whatever
         the ``solver``: the paper's model, for comparison and convergence checks.
         """
-        return _radial_fv(self.fv_inputs())
+        return _radial_fv(self.fv_inputs(), self.time_step)
 
     def fv_inputs(self) -> _RadialFVInputs:
         """The equivalent single-pipe problem for this borehole, at the fluid's temperature.
