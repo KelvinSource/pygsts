@@ -95,14 +95,14 @@ to, so the default gives the same result:
 ```python
 import numpy as np
 import pygfunction as gt
-from pygsts import XuSpitler, stitch, sts_g_function
+from pygsts import XuSpitler, stitch, sts_end_time, sts_g_function
 
 load_agg = gt.load_aggregation.ClaessonJaved(60.0, t_max)
 t = load_agg.get_times_for_simulation()
 lntts = np.log(t / t_s)
 lts_i = t > 3600.0
 g_lts = gt.gfunction.gFunction(field, alpha, time=t[lts_i])                         # once
-sts_end = XuSpitler(bhe, fluid, m_flow, fluid_temperature_c=T).end_time             # the STS range
+sts_end = sts_end_time(bhe)                                                         # the STS range [s]
 solver = XuSpitler.Laplace(lntts[t <= sts_end])
 sts = sts_g_function(bhe, fluid, m_flow, fluid_temperature_c=T, solver=solver)      # per flow rate
 full = stitch(sts, (np.log(g_lts.time / t_s), g_lts.gFunc))                         # full.g is on t

@@ -7,7 +7,7 @@ from bhtypes import Borehole, BoreholeHeatExchanger, Grout, Soil
 from scp.propylene_glycol import PropyleneGlycol
 
 import pygsts
-from pygsts import XuSpitler, sts_g_function
+from pygsts import XuSpitler, sts_end_time, sts_g_function
 
 
 def _inputs(pipe=None):
@@ -28,7 +28,8 @@ def _coaxial():
 
 def test_public_api():
     assert set(pygsts.__all__) == {
-        "sts_g_function",  # 1. compute the STS, and its method's solvers
+        "sts_g_function",  # 1. compute the STS, its range, and its method's solvers
+        "sts_end_time",
         "XuSpitler",
         "stitch",  # 2. stitch it onto an LTS
         "FullScaleGFunction",
@@ -159,13 +160,12 @@ def test_runs_without_pygfunction():
 
 def test_laplace_default_grid_is_claesson_javed_from_one_minute_to_the_short_time_range():
     from pygsts.gfunction import claesson_javed_times, t_s
-    from pygsts.methods.xu_spitler import integration_end
 
     bhe, fluid, m_flow = _inputs()
     lntts, g = sts_g_function(bhe, fluid, m_flow, fluid_temperature_c=20.0)
     alpha = bhe.soil.thermal_diffusivity_m2_per_s
     t = t_s(bhe.borehole.length_m, alpha) * np.exp(lntts)
-    end = integration_end(bhe.borehole.radius_m, alpha)
+    end = sts_end_time(bhe)
     # Claesson & Javed (2012): 1-minute cells, doubling every 5 cells, up to the end of the range
     widths = np.diff(np.concatenate(([0.0], t)))
     np.testing.assert_allclose(widths, 60.0 * 2.0 ** (np.ceil(np.arange(1, t.size + 1) / 5) - 1), rtol=1e-9)
@@ -182,3 +182,28 @@ def test_default_grid_starts_pygfunction_claesson_javed_grid():
     for t_max in (1e5, 7.65e5, 1.4e6):
         t = claesson_javed_times(60.0, t_max)
         np.testing.assert_array_equal(t, time_ClaessonJaved(60.0, 1e10)[: t.size])
+
+
+def test_sts_end_time_is_the_methods_range_and_needs_no_flow():
+    from pygsts.methods.xu_spitler import integration_end
+
+    bhe, fluid, m_flow = _inputs()
+    end = sts_end_time(bhe)
+    assert end == integration_end(bhe.borehole.radius_m, bhe.soil.thermal_diffusivity_m2_per_s)
+    assert end == XuSpitler(bhe, fluid, m_flow, fluid_temperature_c=20.0).end_time == XuSpitler.range_end(bhe)
+
+
+def test_sts_end_time_bounds_what_sts_g_function_accepts():
+    from pygsts.gfunction import t_s
+
+    bhe, fluid, m_flow = _inputs()
+    at_end = np.log(sts_end_time(bhe) / t_s(bhe.borehole.length_m, bhe.soil.thermal_diffusivity_m2_per_s))
+    _sts(bhe, fluid, m_flow, np.array([at_end]))
+    with pytest.raises(ValueError, match=r"Cut the times at pygsts\.sts_end_time\(bhe\)"):
+        _sts(bhe, fluid, m_flow, np.array([at_end + 0.01]))
+
+
+def test_sts_end_time_refuses_a_borehole_with_a_hint():
+    bhe, _fluid, _m_flow = _inputs()
+    with pytest.raises(TypeError, match=r"pass bhtypes\.BoreholeHeatExchanger"):
+        sts_end_time(bhe.borehole)

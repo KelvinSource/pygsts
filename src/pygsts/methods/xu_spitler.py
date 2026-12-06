@@ -411,7 +411,7 @@ class XuSpitler(STSMethod):
         How the model is solved, with that solver's own settings.  Default:
         ``XuSpitler.Laplace()``.
 
-    The model covers times up to the later of 200 h and ``Fo = 200`` (:attr:`end_time`);
+    The model covers times up to the later of 200 h and ``Fo = 200`` (:meth:`range_end`);
     :meth:`g_function` refuses times past it with either solver.
     """
 
@@ -423,7 +423,7 @@ class XuSpitler(STSMethod):
 
         ``lntts`` : array_like, optional
             Non-dimensional log-times ``ln(t / t_s)``, ``t_s = H^2/(9 alpha_soil)``, at which to
-            evaluate ``g``, up to the model's end (:attr:`XuSpitler.end_time`).  Default: Claesson
+            evaluate ``g``, up to the model's end (:func:`pygsts.sts_end_time`).  Default: Claesson
             & Javed's (2012) geometrically expanding grid from 60 s to the model's end, the start
             of a load-aggregation grid with 1-minute steps (pygfunction's
             ``ClaessonJaved(60, t_max)``).
@@ -447,7 +447,7 @@ class XuSpitler(STSMethod):
         ``final_time_s`` : float, optional
             Where to stop [s]: the result runs to the last step not past it, so no time is past
             the model's end.  At least one step, and not past the model's end
-            (:attr:`XuSpitler.end_time`), the default.
+            (:func:`pygsts.sts_end_time`), the default.
         """
 
         time_step_s: float = TIME_STEP
@@ -489,10 +489,10 @@ class XuSpitler(STSMethod):
             )
         self.resistance = resistance
 
-    @property
-    def end_time(self) -> float:
+    @classmethod
+    def range_end(cls, bhe) -> float:
         """The end of the model's range [s]: the later of 200 h and ``Fo = 200`` (:func:`integration_end`)."""
-        return integration_end(self.borehole.radius_m, self.soil.thermal_diffusivity_m2_per_s)
+        return integration_end(bhe.borehole.radius_m, bhe.soil.thermal_diffusivity_m2_per_s)
 
     def g_function(self):
         """The g-function ``(lntts, g)`` on the solver's times.
@@ -519,7 +519,8 @@ class XuSpitler(STSMethod):
         if lntts.size and lntts.max() > hi + 1e-9:
             raise ValueError(
                 f"Xu & Spitler covers ln(t/t_s) up to {hi:.3f} (the later of 200 h, Yavuzturk & Spitler "
-                f"1999, and Fo = alpha t/r_b^2 = 200); got up to {lntts.max():.3f}."
+                f"1999, and Fo = alpha t/r_b^2 = 200); got up to {lntts.max():.3f}.  Cut the times at "
+                "pygsts.sts_end_time(bhe)."
             )
         g = _radial_laplace(inputs, self.t_s * np.exp(lntts)) if lntts.size else np.empty(0)
         return lntts, g

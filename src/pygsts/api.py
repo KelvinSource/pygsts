@@ -1,7 +1,7 @@
 """The public API: everything ``pygsts`` exports is defined or re-exported here.
 
 1. Compute an STS g-function: :func:`sts_g_function`, with a solver from :class:`XuSpitler`
-   (``XuSpitler.Laplace`` or ``XuSpitler.FiniteVolume``).
+   (``XuSpitler.Laplace`` or ``XuSpitler.FiniteVolume``), on times up to :func:`sts_end_time`.
 2. Stitch it onto an LTS g-function: :func:`stitch` (defined in :mod:`pygsts.gfunction`).
 
 Borehole resistances: :func:`resistance_model` (defined in :mod:`pygsts.resistance`).
@@ -23,6 +23,7 @@ __all__ = [
     "effective_borehole_resistance",
     "resistance_model",
     "stitch",
+    "sts_end_time",
     "sts_g_function",
 ]
 
@@ -86,7 +87,8 @@ def sts_g_function(
         If the inputs are not a BHTypes heat exchanger and a SecondaryCoolantProps fluid, or
         ``solver`` is not one of Xu & Spitler's solvers.
     ValueError
-        If ``resistance`` is unknown, or the solver's times are past the end of the range.
+        If ``resistance`` is unknown, or the solver's times are past the end of the range
+        (:func:`sts_end_time`).
     """
     return XuSpitler(
         check_heat_exchanger(bhe),
@@ -97,3 +99,25 @@ def sts_g_function(
         resistance=resistance,
         fluid_factor=fluid_factor,
     ).g_function()
+
+
+def sts_end_time(bhe):
+    """The end of the STS g-function's range [s]: the latest time :func:`sts_g_function` computes.
+
+    Every STS method covers a limited range; :func:`sts_g_function` refuses times past it.  A
+    simulator sharing one time grid between the STS and LTS g-functions cuts the grid here
+    before passing it to the STS solver.  The range depends only on the heat exchanger, not on
+    the fluid or flow.  For Xu & Spitler's model it is the later of 200 h (Yavuzturk & Spitler
+    1999) and ``Fo = alpha t/r_b^2 = 200``.
+
+    Parameters
+    ----------
+    bhe : bhtypes ``BoreholeHeatExchanger``
+        The borehole, its pipe and grout, and the soil.
+
+    Returns
+    -------
+    float
+        The end of the range [s].
+    """
+    return XuSpitler.range_end(check_heat_exchanger(bhe))

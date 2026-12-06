@@ -4,7 +4,7 @@ It does two things:
 
 1. Compute a short-time-step (STS) g-function for a borehole heat exchanger:
    :func:`sts_g_function`; choose how it is solved with ``XuSpitler.Laplace`` (default) or
-   ``XuSpitler.FiniteVolume``.
+   ``XuSpitler.FiniteVolume``.  It covers times up to :func:`sts_end_time`.
 2. Stitch it onto a long-time (LTS) g-function, e.g. pygfunction's for a bore field:
    :func:`stitch`; the result is a :class:`FullScaleGFunction`, and a doubtful join issues a :class:`StitchWarning`.
 
@@ -26,12 +26,14 @@ from .api import (
     effective_borehole_resistance,
     resistance_model,
     stitch,
+    sts_end_time,
     sts_g_function,
 )
 
 __all__ = [  # noqa: RUF022 -- grouped by task, not sorted
     # 1. compute the STS, and its method's solvers
     "sts_g_function",
+    "sts_end_time",
     "XuSpitler",
     # 2. stitch it onto an LTS
     "stitch",
