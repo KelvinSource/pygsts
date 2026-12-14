@@ -1,6 +1,6 @@
 """The public API: everything ``pygsts`` exports is defined or re-exported here.
 
-1. Compute an STS g-function: :func:`sts_g_function`, with a solver from :mod:`xu_spitler`
+1. Compute an STS g-function: :func:`sts_g_function`, with a method from :mod:`xu_spitler`
    (``xu_spitler.Laplace`` or ``xu_spitler.FiniteVolume``), on times up to :func:`sts_end_time`.
 2. Stitch it onto an LTS g-function: :func:`stitch` (defined in :mod:`pygsts.gfunction`).
 
@@ -35,7 +35,7 @@ def sts_g_function(
     m_flow,
     *,
     fluid_temperature_c,
-    solver=None,
+    method=None,
     resistance="multipole",
     fluid_factor=1.0,
     response="fluid",
@@ -58,8 +58,9 @@ def sts_g_function(
         Borehole mass flow rate [kg/s].
     fluid_temperature_c : float
         Fluid temperature [degC] at which its properties are evaluated.
-    solver : xu_spitler.Laplace or xu_spitler.FiniteVolume, optional
-        How the model is solved, and on which times:
+    method : xu_spitler.Laplace or xu_spitler.FiniteVolume, optional
+        The STS method -- the model, how it is solved, and on which times.  Xu & Spitler's model,
+        the one method so far, is solved one of two ways:
 
         - ``xu_spitler.Laplace(lntts=None)`` (default): exactly, in the Laplace domain, at the
           log-times ``lntts = ln(t/t_s)``, ``t_s = H^2/(9 alpha_soil)``; by default Claesson &
@@ -90,16 +91,16 @@ def sts_g_function(
     Returns
     -------
     (ndarray, ndarray)
-        ``(lntts, g)``: the solver's log-times and ``g`` at them, ready to pass to
+        ``(lntts, g)``: the method's log-times and ``g`` at them, ready to pass to
         :func:`stitch`.
 
     Raises
     ------
     TypeError
         If the inputs are not a BHTypes heat exchanger and a SecondaryCoolantProps fluid, or
-        ``solver`` is not one of Xu & Spitler's solvers.
+        ``method`` is not one of pygsts' STS methods.
     ValueError
-        If ``resistance`` or ``response`` is unknown, or the solver's times are past the end of the range
+        If ``resistance`` or ``response`` is unknown, or the method's times are past the end of the range
         (:func:`sts_end_time`).
     """
     return XuSpitler(
@@ -107,7 +108,7 @@ def sts_g_function(
         fluid,
         m_flow,
         fluid_temperature_c=fluid_temperature_c,
-        solver=solver,
+        method=method,
         resistance=resistance,
         fluid_factor=fluid_factor,
         response=response,

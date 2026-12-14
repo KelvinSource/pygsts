@@ -20,7 +20,7 @@ def _inputs(pipe=None):
 
 def _sts(bhe, fluid, m_flow, lntts, **kwargs):
     """``g`` from ``sts_g_function``, solved exactly at ``lntts``, with the fluid at 20 degC."""
-    return sts_g_function(bhe, fluid, m_flow, fluid_temperature_c=20.0, solver=xu_spitler.Laplace(lntts), **kwargs)[1]
+    return sts_g_function(bhe, fluid, m_flow, fluid_temperature_c=20.0, method=xu_spitler.Laplace(lntts), **kwargs)[1]
 
 
 def _coaxial():
@@ -81,21 +81,21 @@ def test_fluid_temperature_is_required():
     ids=["laplace", "finite_volume"],
 )
 def test_utube_solvers_run(solver):
-    lntts, g = sts_g_function(*_inputs(), fluid_temperature_c=20.0, solver=solver)
+    lntts, g = sts_g_function(*_inputs(), fluid_temperature_c=20.0, method=solver)
     assert g.shape == lntts.shape and g.size and np.all(np.isfinite(g))
 
 
 @pytest.mark.parametrize("solver", ["laplace", "finite_volume", "crank_nicolson"])
 def test_a_solver_is_one_of_xu_spitlers_not_a_name(solver):
-    with pytest.raises(TypeError, match=r"solver must be xu_spitler\.Laplace\(\.\.\.\) or xu_spitler\.FiniteVolume"):
-        sts_g_function(*_inputs(), fluid_temperature_c=20.0, solver=solver)
+    with pytest.raises(TypeError, match=r"method must be xu_spitler\.Laplace\(\.\.\.\) or xu_spitler\.FiniteVolume"):
+        sts_g_function(*_inputs(), fluid_temperature_c=20.0, method=solver)
 
 
 def test_default_is_xu_spitler_laplace_with_multipole_resistances():
     bhe, fluid, m_flow = _inputs()
     lntts, g = sts_g_function(bhe, fluid, m_flow, fluid_temperature_c=20.0)
     expected = sts_g_function(
-        bhe, fluid, m_flow, fluid_temperature_c=20.0, solver=xu_spitler.Laplace(), resistance="multipole"
+        bhe, fluid, m_flow, fluid_temperature_c=20.0, method=xu_spitler.Laplace(), resistance="multipole"
     )
     np.testing.assert_array_equal(lntts, expected[0])
     np.testing.assert_array_equal(g, expected[1])
@@ -153,7 +153,7 @@ def test_runs_without_pygfunction():
         for pipe in pipes:
             for solver in solvers:
                 bhe = BoreholeHeatExchanger(parts[0], pipe, parts[1], parts[2])
-                _, g = pygsts.sts_g_function(bhe, Water(), 0.5, fluid_temperature_c=20.0, solver=solver)
+                _, g = pygsts.sts_g_function(bhe, Water(), 0.5, fluid_temperature_c=20.0, method=solver)
                 assert np.all(np.isfinite(g))
         assert not any(name.split(".")[0] == "pygfunction" for name, mod in sys.modules.items() if mod is not None)
         """

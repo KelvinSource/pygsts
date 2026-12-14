@@ -36,12 +36,12 @@ for (label, pipe), color in zip(pipes.items(), ("#0072B2", "#E69F00", "#009E73")
     result, ms = {}, {}
     for name, solver in (("laplace", xu_spitler.Laplace()), ("finite_volume", xu_spitler.FiniteVolume())):
         t0 = time.perf_counter()
-        result[name] = sts_g_function(bhe, fluid, m_flow, fluid_temperature_c=T_fluid, solver=solver)
+        result[name] = sts_g_function(bhe, fluid, m_flow, fluid_temperature_c=T_fluid, method=solver)
         ms[name] = 1e3 * (time.perf_counter() - t0)
     (lntts, g_l), (fv_lntts, g_fv) = result["laplace"], result["finite_volume"]
     # the exact solution at the end of every finite-volume step, to compare them point by point
     _, g_l_at_steps = sts_g_function(
-        bhe, fluid, m_flow, fluid_temperature_c=T_fluid, solver=xu_spitler.Laplace(fv_lntts)
+        bhe, fluid, m_flow, fluid_temperature_c=T_fluid, method=xu_spitler.Laplace(fv_lntts)
     )
     print(
         f"{label:26s} Laplace {ms['laplace']:6.1f} ms, finite volume {ms['finite_volume']:6.1f} ms, "

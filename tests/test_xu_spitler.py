@@ -168,7 +168,7 @@ def test_time_step_error_shrinks_with_the_step():
 
 
 def test_g_increases_monotonically():
-    _, g = _method(solver=FV()).g_function()
+    _, g = _method(method=FV()).g_function()
     assert np.all(np.diff(g) > 0)
 
 
@@ -190,7 +190,7 @@ def test_fluid_factor_must_be_positive():
 
 def test_fluid_factor_is_an_xu_spitler_option():
     args = (BoreholeHeatExchanger(BOREHOLE, PIPES["single_u"], GROUT, SOIL), Water(), M_FLOW)
-    _, g = sts_g_function(*args, fluid_temperature_c=20.0, solver=LAPLACE([-14.0, -12.0]), fluid_factor=2.0)
+    _, g = sts_g_function(*args, fluid_temperature_c=20.0, method=LAPLACE([-14.0, -12.0]), fluid_factor=2.0)
     assert np.all(np.isfinite(g))
 
 
@@ -245,10 +245,10 @@ def test_laplace_massless_borehole_is_the_cylindrical_heat_source():
 
 def test_the_solvers_agree():
     """At 1 and 10 hours, both whole numbers of 1-minute steps, within the finite volumes' error."""
-    assert isinstance(_method().solver, LAPLACE)
-    fv_lntts, fv_g = _method(solver=FV()).g_function()
+    assert isinstance(_method().method, LAPLACE)
+    fv_lntts, fv_g = _method(method=FV()).g_function()
     pick = [59, 599]  # the ends of the 60th and 600th steps
-    lntts, g = _method(solver=LAPLACE(fv_lntts[pick])).g_function()
+    lntts, g = _method(method=LAPLACE(fv_lntts[pick])).g_function()
     np.testing.assert_array_equal(lntts, fv_lntts[pick])
     np.testing.assert_allclose(fv_g[pick], g, rtol=0, atol=5e-3)
 
@@ -257,7 +257,7 @@ def test_the_solvers_agree():
 
 
 def test_laplace_evaluates_exactly_at_its_lntts():
-    method = _method(solver=LAPLACE([-15.0, -13.0, -11.0]))
+    method = _method(method=LAPLACE([-15.0, -13.0, -11.0]))
     lntts, g = method.g_function()
     np.testing.assert_array_equal(lntts, [-15.0, -13.0, -11.0])
     np.testing.assert_array_equal(g, _radial_laplace(method.fv_inputs(), method.t_s * np.exp(lntts)))
@@ -266,7 +266,7 @@ def test_laplace_evaluates_exactly_at_its_lntts():
 def test_laplace_has_no_lower_limit():
     """The exact solution is defined at any time: 10 s is before any finite-volume step."""
     method = _method()
-    _, g = _method(solver=LAPLACE([np.log(10.0 / method.t_s)])).g_function()
+    _, g = _method(method=LAPLACE([np.log(10.0 / method.t_s)])).g_function()
     assert np.isfinite(g[0])
 
 
@@ -276,7 +276,7 @@ def test_laplace_lntts_must_be_one_dimensional():
 
 
 def test_finite_volume_returns_every_step_up_to_the_model_end():
-    method = _method(solver=FV())
+    method = _method(method=FV())
     inputs = method.fv_inputs()
     lntts, g = method.g_function()
     seconds = _hours(inputs, lntts) * 3600.0
@@ -289,14 +289,14 @@ def test_finite_volume_returns_every_step_up_to_the_model_end():
 
 def test_finite_volume_time_step():
     """GHEDesigner's 120 s step: the finite volumes return the end of every 120 s step."""
-    method = _method(solver=FV(time_step_s=120.0))
+    method = _method(method=FV(time_step_s=120.0))
     inputs = method.fv_inputs()
     lntts, g = method.g_function()
     np.testing.assert_allclose(_hours(inputs, lntts) * 3600.0, 120.0 * np.arange(1, lntts.size + 1), rtol=1e-12)
     expected = _radial_fv(inputs, time_step=120.0)
     np.testing.assert_array_equal(lntts, expected[0])
     np.testing.assert_array_equal(g, expected[1])
-    via_api = sts_g_function(method.bhe, Water(), M_FLOW, fluid_temperature_c=20.0, solver=FV(time_step_s=120.0))
+    via_api = sts_g_function(method.bhe, Water(), M_FLOW, fluid_temperature_c=20.0, method=FV(time_step_s=120.0))
     np.testing.assert_array_equal(via_api[1], g)
 
 
@@ -304,11 +304,11 @@ def test_finite_volume_final_time():
     """GHEDesigner's end, 49 h here: the finite volumes stop at the last step not past it, with
     the same values as a run to the model's end."""
     final = 49.0 * 3600.0 + 30.0  # not a whole number of steps
-    method = _method(solver=FV(time_step_s=120.0, final_time_s=final))
+    method = _method(method=FV(time_step_s=120.0, final_time_s=final))
     lntts, g = method.g_function()
     seconds = _hours(method.fv_inputs(), lntts) * 3600.0
     assert final - 120.0 < seconds[-1] <= final
-    _, full_g = _method(solver=FV(time_step_s=120.0)).g_function()
+    _, full_g = _method(method=FV(time_step_s=120.0)).g_function()
     np.testing.assert_array_equal(g, full_g[: g.size])
 
 
@@ -321,20 +321,20 @@ def test_integration_end_is_the_later_of_200_hours_and_fourier_200():
 def test_the_finite_volume_times_are_within_the_laplace_range(time_step_s):
     """No solver returns a time past the model's end: the finite volumes' times can be passed
     to the Laplace solver, as a point-by-point comparison does."""
-    fv_lntts, _ = _method(solver=FV(time_step_s=time_step_s)).g_function()
-    lntts, g = _method(solver=LAPLACE(fv_lntts)).g_function()
+    fv_lntts, _ = _method(method=FV(time_step_s=time_step_s)).g_function()
+    lntts, g = _method(method=LAPLACE(fv_lntts)).g_function()
     assert lntts.size == fv_lntts.size and np.all(np.isfinite(g))
 
 
 def test_refuses_times_past_the_model_end():
     method = _method()
     end = np.log(method.end_time / method.t_s)
-    _method(solver=LAPLACE([end])).g_function()  # the end is in range
+    _method(method=LAPLACE([end])).g_function()  # the end is in range
     with pytest.raises(ValueError, match="200 h"):
-        _method(solver=LAPLACE([end + 0.1])).g_function()
-    _method(solver=FV(final_time_s=method.end_time)).g_function()
+        _method(method=LAPLACE([end + 0.1])).g_function()
+    _method(method=FV(final_time_s=method.end_time)).g_function()
     with pytest.raises(ValueError, match="past the model's end"):
-        _method(solver=FV(final_time_s=1.1 * method.end_time)).g_function()
+        _method(method=FV(final_time_s=1.1 * method.end_time)).g_function()
 
 
 def test_finite_volume_settings_are_checked():

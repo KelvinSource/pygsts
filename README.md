@@ -48,8 +48,8 @@ lntts, g = sts_g_function(bhe, fluid, 0.5, fluid_temperature_c=20.0)  # ln(t/t_s
 
 The model is Xu & Spitler's (2006): a 1-D radial model of the borehole on an equivalent
 pipe -- fluid, convection layer, tube, grout, soil -- with the real thermal mass of the fluid,
-pipe and grout and the borehole resistance `R_b*`. `solver` selects how it is solved, and each
-solver has its own settings, including its times:
+pipe and grout and the borehole resistance `R_b*`. `method` selects the STS method -- for now
+Xu & Spitler's model, solved one of two ways, each with its own settings, including its times:
 
 - **`xu_spitler.Laplace(lntts=None)`** (default): exactly, in the Laplace domain -- each layer a
   cylindrical shell (Carslaw & Jaeger 1959), chained as a thermal network as Javed & Claesson
@@ -65,9 +65,9 @@ solver has its own settings, including its times:
 ```python
 from pygsts import xu_spitler
 
-lntts, g = sts_g_function(bhe, fluid, 0.5, fluid_temperature_c=20.0, solver=xu_spitler.Laplace(my_lntts))
+lntts, g = sts_g_function(bhe, fluid, 0.5, fluid_temperature_c=20.0, method=xu_spitler.Laplace(my_lntts))
 lntts, g = sts_g_function(bhe, fluid, 0.5, fluid_temperature_c=20.0,
-                          solver=xu_spitler.FiniteVolume(time_step_s=120.0))
+                          method=xu_spitler.FiniteVolume(time_step_s=120.0))
 ```
 
 Single U-tubes, double U-tubes (parallel or series) and coaxial exchangers are supported.
@@ -117,8 +117,8 @@ lntts = np.log(t / t_s)
 lts_i = t > 3600.0
 g_lts = gt.gfunction.gFunction(field, alpha, time=t[lts_i])                         # once
 sts_end = sts_end_time(bhe)                                                         # the STS range [s]
-solver = xu_spitler.Laplace(lntts[t <= sts_end])
-sts = sts_g_function(bhe, fluid, m_flow, fluid_temperature_c=T, solver=solver)      # per flow rate
+method = xu_spitler.Laplace(lntts[t <= sts_end])
+sts = sts_g_function(bhe, fluid, m_flow, fluid_temperature_c=T, method=method)      # per flow rate
 full = stitch(sts, (np.log(g_lts.time / t_s), g_lts.gFunc))                         # full.g is on t
 ```
 

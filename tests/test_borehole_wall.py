@@ -170,9 +170,9 @@ def test_finite_volume_fluid_response_is_unchanged_by_the_wall_output():
 @pytest.mark.parametrize("solver", [None, xu_spitler.FiniteVolume(time_step_s=120.0)], ids=["laplace", "fv"])
 def test_sts_g_function_response_option(solver):
     bhe = _bhe("single_u")
-    fluid = sts_g_function(bhe, Water(), 0.5, fluid_temperature_c=20.0, solver=solver)
-    default = sts_g_function(bhe, Water(), 0.5, fluid_temperature_c=20.0, solver=solver, response="fluid")
-    wall = sts_g_function(bhe, Water(), 0.5, fluid_temperature_c=20.0, solver=solver, response=WALL)
+    fluid = sts_g_function(bhe, Water(), 0.5, fluid_temperature_c=20.0, method=solver)
+    default = sts_g_function(bhe, Water(), 0.5, fluid_temperature_c=20.0, method=solver, response="fluid")
+    wall = sts_g_function(bhe, Water(), 0.5, fluid_temperature_c=20.0, method=solver, response=WALL)
     np.testing.assert_array_equal(fluid[1], default[1])  # "fluid" is the default
     np.testing.assert_array_equal(fluid[0], wall[0])  # the same times
     assert wall[1][0] > fluid[1][0]

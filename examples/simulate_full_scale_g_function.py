@@ -51,7 +51,7 @@ lntts = np.log(t / t_s)
 # the Laplace solver's default, xu_spitler.Laplace(), is this same grid
 sts_end = sts_end_time(bhe)  # the end of the STS range [s]
 sts_solver = xu_spitler.Laplace(lntts[t <= sts_end])
-lntts_sts, g_sts = sts_g_function(bhe, fluid, m_flow, fluid_temperature_c=T_fluid, solver=sts_solver)
+lntts_sts, g_sts = sts_g_function(bhe, fluid, m_flow, fluid_temperature_c=T_fluid, method=sts_solver)
 
 # --- LTS: pygfunction, once (flow-independent), on the grid past one hour ------
 B = 6.0  # borehole spacing [m]

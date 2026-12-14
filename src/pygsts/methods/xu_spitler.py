@@ -35,7 +35,7 @@ default of 1 is the borehole's own fluid, as in Xu's (2007) validation (Table 4.
 typical value for an actual system is 2.
 
 **Solvers.**  The same layered problem -- the grid's regions, radii, conductivities and heat
-capacities -- is solved one of two ways, selected with ``solver``, each with its own settings:
+capacities -- is solved one of two ways, selected with ``method``, each with its own settings:
 
 - ``Laplace(lntts)`` (default): exactly, in the Laplace domain.  Each region is a cylindrical
   shell with an exact transfer relation between the temperature and the heat flow at its two
@@ -534,7 +534,7 @@ class FiniteVolume:
 class XuSpitler(STSMethod):
     """Xu & Spitler's (2006) layered radial model of the borehole: see the module docstring.
 
-    Internal: use it through :func:`pygsts.sts_g_function`, choosing a solver with
+    Internal: use it through :func:`pygsts.sts_g_function`, choosing the method with
     :class:`Laplace` or :class:`FiniteVolume`.  The borehole, fluid, flow and fluid temperature
     are as for :func:`pygsts.sts_g_function`.
 
@@ -545,7 +545,7 @@ class XuSpitler(STSMethod):
     fluid_factor : float
         Multiplier on the fluid's heat capacity, for fluid outside the borehole (Xu & Spitler
         2006); 1 (default) is the borehole's own fluid.
-    solver : Laplace or FiniteVolume, optional
+    method : Laplace or FiniteVolume, optional
         How the model is solved, with that solver's own settings.  Default:
         ``Laplace()``.
     response : {'fluid', 'borehole_wall'}
@@ -566,15 +566,15 @@ class XuSpitler(STSMethod):
         fluid_temperature_c,
         resistance="multipole",
         fluid_factor=1.0,
-        solver=None,
+        method=None,
         response="fluid",
     ):
         super().__init__(bhe, fluid, m_flow, fluid_temperature_c=fluid_temperature_c)
         self.response = _check_response(response)
-        solver = Laplace() if solver is None else solver
-        if not isinstance(solver, (Laplace, FiniteVolume)):
-            raise TypeError(f"solver must be xu_spitler.Laplace(...) or xu_spitler.FiniteVolume(...), got {solver!r}")
-        self.solver = solver
+        method = Laplace() if method is None else method
+        if not isinstance(method, (Laplace, FiniteVolume)):
+            raise TypeError(f"method must be xu_spitler.Laplace(...) or xu_spitler.FiniteVolume(...), got {method!r}")
+        self.method = method
         if not fluid_factor > 0:
             raise ValueError(f"fluid_factor must be positive, got {fluid_factor!r}")
         self.fluid_factor = float(fluid_factor)
@@ -603,15 +603,15 @@ class XuSpitler(STSMethod):
         """
         inputs = self.fv_inputs()
         end = self.end_time
-        if isinstance(self.solver, FiniteVolume):
-            final = end if self.solver.final_time_s is None else self.solver.final_time_s
+        if isinstance(self.method, FiniteVolume):
+            final = end if self.method.final_time_s is None else self.method.final_time_s
             if final > end:
                 raise ValueError(
                     f"final_time_s {final:g} s is past the model's end, {end:g} s (the later of 200 h, "
                     "Yavuzturk & Spitler 1999, and Fo = alpha t/r_b^2 = 200)."
                 )
-            return _radial_fv(inputs, self.solver.time_step_s, final, self.response)
-        lntts = self.solver.lntts
+            return _radial_fv(inputs, self.method.time_step_s, final, self.response)
+        lntts = self.method.lntts
         if lntts is None:
             lntts = np.log(claesson_javed_times(TIME_STEP, end) / self.t_s)
         hi = np.log(end / self.t_s)
