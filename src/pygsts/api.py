@@ -38,6 +38,7 @@ def sts_g_function(
     solver=None,
     resistance="multipole",
     fluid_factor=1.0,
+    response="fluid",
 ):
     """Short-time-step g-function ``(lntts, g)``, by Xu & Spitler's (2006) model.
 
@@ -75,6 +76,16 @@ def sts_g_function(
     fluid_factor : float
         Multiplier on the fluid's heat capacity, for fluid outside the borehole (Xu & Spitler
         2006); 1 (default) is the borehole's own fluid.
+    response : {'fluid', 'borehole_wall'}
+        Which temperature the g-function follows:
+
+        - ``"fluid"`` (default): the mean fluid temperature less the steady ``R_b*`` drop,
+          ``g = 2 pi k_s [(T_f - T_0)/q - R_b*]`` (Yavuzturk & Spitler 1999), so that
+          ``T_f = T_0 + q g/(2 pi k_s) + q R_b*`` at every time.  It is negative at short times,
+          tending to ``-2 pi k_s R_b*`` (Brussieux & Bernier 2018).
+        - ``"borehole_wall"``: the borehole-wall temperature,
+          ``g = 2 pi k_s (T_b - T_0)/q`` (Mitchell 2019, Sec. 3.3.5).  It starts at 0 and meets
+          the fluid response by the end of the range.
 
     Returns
     -------
@@ -88,7 +99,7 @@ def sts_g_function(
         If the inputs are not a BHTypes heat exchanger and a SecondaryCoolantProps fluid, or
         ``solver`` is not one of Xu & Spitler's solvers.
     ValueError
-        If ``resistance`` is unknown, or the solver's times are past the end of the range
+        If ``resistance`` or ``response`` is unknown, or the solver's times are past the end of the range
         (:func:`sts_end_time`).
     """
     return XuSpitler(
@@ -99,6 +110,7 @@ def sts_g_function(
         solver=solver,
         resistance=resistance,
         fluid_factor=fluid_factor,
+        response=response,
     ).g_function()
 
 

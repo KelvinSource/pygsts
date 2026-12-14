@@ -81,8 +81,22 @@ One STS g-function with each solver's defaults (Apple M5 Max) takes:
 with pygsts' multipole resistances; see `examples/compare_solvers.py`.
 
 The other options: `resistance` (`"multipole"`, the default; `"bhresist"`; or a
-`ResistanceModel` a simulation already holds) and `fluid_factor` (default 1), a multiplier on
-the fluid's heat capacity for fluid outside the borehole (Xu & Spitler 2006).
+`ResistanceModel` a simulation already holds), `fluid_factor` (default 1), a multiplier on
+the fluid's heat capacity for fluid outside the borehole (Xu & Spitler 2006), and `response`.
+
+**`response`: fluid or borehole wall.** By default (`"fluid"`) the g-function follows the mean
+fluid temperature less the steady drop across `R_b*`, `g = 2π k_s [(T_f − T_0)/q − R_b*]`
+(Yavuzturk & Spitler 1999), so a simulation recovers `T_f = T_0 + q g/(2π k_s) + q R_b*` at
+every time. At short times that g is negative, tending to `−2π k_s R_b*` (Brussieux & Bernier
+2018), because it treats the heat entering the fluid as reaching the wall at once.
+`response="borehole_wall"` returns the borehole-wall temperature's own response from the same
+model, `g = 2π k_s (T_b − T_0)/q`, as Mitchell (2019, Sec. 3.3.5) uses it: it starts at 0, rises
+once heat has crossed the grout, and meets the fluid response by the end of the range, so it
+stitches onto the same LTS g-function.
+
+```python
+lntts, g_wall = sts_g_function(bhe, fluid, 0.5, fluid_temperature_c=20.0, response="borehole_wall")
+```
 
 ### 2. Stitch onto an LTS g-function
 
@@ -140,6 +154,8 @@ uv run ruff check src tests examples
 
 - Abate, J. and Valkó, P. P. (2004). Multi-precision Laplace transform inversion.
   International Journal for Numerical Methods in Engineering 60(5): 979–993.
+- Brussieux, Y. and Bernier, M. (2018). A hybrid model for generating short-time
+  g-functions. IGSHPA Research Conference Proceedings, Stockholm, Sweden: 48–57.
 - Carslaw, H. S. and Jaeger, J. C. (1959). Conduction of Heat in Solids, 2nd ed. Oxford
   University Press.
 - Claesson, J. and Javed, S. (2019). Explicit multipole formulas and thermal network models
@@ -158,6 +174,8 @@ uv run ruff check src tests examples
 - Lamarche, L. and Beauchamp, B. (2007). New solutions for the short-time analysis of
   geothermal vertical boreholes. International Journal of Heat and Mass Transfer 50:
   1408–1419.
+- Mitchell, M. S. (2019). An enhanced vertical ground heat exchanger model for whole
+  building energy simulation. PhD thesis, Oklahoma State University.
 - Nakatsukasa, Y., Sete, O. and Trefethen, L. N. (2018). The AAA algorithm for rational
   approximation. SIAM Journal on Scientific Computing 40(3): A1494–A1522.
 - Xu, X. (2007). Simulation and optimal control of hybrid ground source heat pump

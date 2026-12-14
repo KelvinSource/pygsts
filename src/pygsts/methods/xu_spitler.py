@@ -64,6 +64,24 @@ In both, the far field is held at the initial temperature, which is uniform at t
 with ``t_n`` the end of the ``n``-th time step and ``t_s = H^2 / (9 alpha_s)``.  Between
 steps it is interpolated linearly (Yavuzturk & Spitler 1999).
 
+**Borehole-wall response** (Mitchell 2019, Secs. 1.2.2 and 3.3.5).  With
+``response="borehole_wall"`` the model returns the response of the borehole wall instead::
+
+    g_bw(t_n / t_s) = 2 pi k_s (T_wall(t_n) - T_0) / q
+
+the same run read at the wall, with no resistance subtracted.  The fluid g-function above
+subtracts the steady ``R_b*`` from the fluid's response, as if the heat entering the fluid
+reached the wall at once; its implied wall temperature is then negative at short times and
+tends to ``-2 pi k_s R_b*`` as ``t -> 0`` (Brussieux & Bernier 2018; Mitchell 2019, Eq. 1.12).
+The wall response is the physical one: it starts at 0, rises once heat has crossed the
+grout, and meets the fluid g-function once the borehole interior is at steady state, by the
+end of the range.  Mitchell (2019, Eqs. 3.8-3.10) uses it for the borehole-wall
+temperature, with the fluid's own transient carried by separate exiting-fluid-temperature
+response factors.  The Laplace solver evaluates it as the fluid impedance times each inner
+shell's temperature ratio from its inner to its outer face; the finite volumes, as the
+temperature of the face between the last grout cell and the first soil cell, weighted by the
+half-cell conductances on either side.
+
 **Effective borehole resistance.**  The model is calibrated to, and the g-function
 subtracts, the effective borehole thermal resistance ``R_b*`` rather than the local
 (cross-sectional) ``R_b``.  The g-function is the response of the *average* borehole wall
@@ -119,6 +137,9 @@ The borehole and convective resistances come from a
 
 References
 ----------
+Brussieux, Y. and Bernier, M. (2018). A hybrid model for generating short-time g-functions.
+IGSHPA Research Conference Proceedings, Stockholm, Sweden: 48-57.
+
 Carslaw, H. S. and Jaeger, J. C. (1959). Conduction of Heat in Solids, 2nd ed. Oxford
 University Press.
 
@@ -133,6 +154,9 @@ Theory. PhD thesis, University of Lund.
 
 Javed, S. and Claesson, J. (2011). New analytical and numerical solutions for the short-term
 analysis of vertical ground heat exchangers. ASHRAE Transactions 117(1): 3-12.
+
+Mitchell, M. S. (2019). An enhanced vertical ground heat exchanger model for whole building
+energy simulation. PhD thesis, Oklahoma State University.
 
 Patankar, S. V. (1991). Computation of Conduction and Duct Flow Heat Transfer. Innovative
 Research.
@@ -185,6 +209,9 @@ SHORT_TIME_STEP_RANGE = 200.0 * 3600.0  # [s]
 # long-time g-function (Fo ~ 50-180 for grouts from 0.8 to 2.5 W/m.K)
 CROSSOVER_FOURIER = 200.0
 HEAT_FLUX = 1.0  # [W/m]; the g-function is linear in it
+#: the responses the model returns: the fluid's, less R_b* (Yavuzturk & Spitler 1999), or the
+#: borehole wall's (Mitchell 2019)
+RESPONSES = ("fluid", "borehole_wall")
 INITIAL_TEMPERATURE = 20.0  # [C]; only differences enter the g-function
 
 
@@ -291,20 +318,31 @@ def integration_end(r_b: float, soil_alpha: float) -> float:
     return max(SHORT_TIME_STEP_RANGE, CROSSOVER_FOURIER * r_b**2 / soil_alpha)
 
 
-def _shell_impedance(Z_outer, s, r1, r2, k, rho_cp):
-    """Input impedance ``T/Q`` at the inner face ``r1`` of a cylindrical shell ``r1 < r2``.
+def _shell(Z_outer, s, r1, r2, k, rho_cp):
+    """Input impedance ``T/Q`` at the inner face ``r1`` of a cylindrical shell ``r1 < r2``, and
+    the temperature ratio ``T(r2)/T(r1)`` across it.
 
     ``Z_outer`` is the impedance seen at ``r2``; ``Q`` is the radial heat flow per unit length.
     Inside the shell ``T = A I0(q r) + B K0(q r)``, ``q = sqrt(s rho_cp / k)`` (Carslaw & Jaeger
-    1959, Sec. 13.3); ``A`` and ``B`` follow from ``Z_outer``.  With the exponentially scaled
-    Bessel functions (``ive``, ``kve``) and ``Re q >= 0``, the only exponential left,
-    ``exp(-(r2 - r1)(q + Re q))``, decays, so this is stable at every ``s``.
+    1959, Sec. 13.3); ``A`` and ``B`` follow from ``Z_outer``.  Written with the exponentially
+    scaled Bessel functions (``ive``, ``kve``), ``T(r) = B e^(-q r) [E(r) ive0(q r) + kve0(q r)]``
+    with ``E(r1) = E(r2) exp(-(r2 - r1)(q + Re q))``.  With ``Re q >= 0`` the only exponentials
+    left, that one and ``exp(-q (r2 - r1))`` in the ratio, decay, so this is stable at every ``s``.
     """
     q = np.sqrt(s * rho_cp / k)
     x1, x2 = q * r1, q * r2
     c2 = TWO_PI * k * r2 * q * Z_outer
-    eps = np.exp(-(r2 - r1) * (q + q.real)) * (c2 * kve(1, x2) - kve(0, x2)) / (ive(0, x2) + c2 * ive(1, x2))
-    return (eps * ive(0, x1) + kve(0, x1)) / (TWO_PI * k * r1 * q * (kve(1, x1) - eps * ive(1, x1)))
+    eps2 = (c2 * kve(1, x2) - kve(0, x2)) / (ive(0, x2) + c2 * ive(1, x2))
+    eps1 = np.exp(-(r2 - r1) * (q + q.real)) * eps2
+    inner = eps1 * ive(0, x1) + kve(0, x1)
+    impedance = inner / (TWO_PI * k * r1 * q * (kve(1, x1) - eps1 * ive(1, x1)))
+    ratio = np.exp(-(x2 - x1)) * (eps2 * ive(0, x2) + kve(0, x2)) / inner
+    return impedance, ratio
+
+
+def _shell_impedance(Z_outer, s, r1, r2, k, rho_cp):
+    """Input impedance ``T/Q`` at the inner face ``r1`` of a cylindrical shell ``r1 < r2`` (:func:`_shell`)."""
+    return _shell(Z_outer, s, r1, r2, k, rho_cp)[0]
 
 
 def _fluid_impedance(s, inp: _RadialFVInputs):
@@ -315,54 +353,92 @@ def _fluid_impedance(s, inp: _RadialFVInputs):
     initial temperature, ``Z = 0`` there; the fluid temperature is taken at the fluid annulus'
     inner face, where the heat enters.
     """
+    return _impedances(s, inp)[0]
+
+
+def _wall_impedance(s, inp: _RadialFVInputs):
+    """``Z_w(s) = T_wall / Q`` for heat entering the fluid: the borehole-wall temperature.
+
+    The fluid impedance times the temperature ratio ``T(r2)/T(r1)`` of every shell inside the
+    borehole, from the fluid annulus' inner face out to the wall (Mitchell 2019, Sec. 3.3.5).
+    """
+    return _impedances(s, inp)[1]
+
+
+def _impedances(s, inp: _RadialFVInputs):
+    """``(Z_fluid, Z_wall)``: the shells chained from the far field inwards (:func:`_fluid_impedance`)."""
     s = np.asarray(s, dtype=complex)
     Z = np.zeros_like(s)
+    to_wall = np.ones_like(s)
     for inner, outer, _cells, k, rho_cp in reversed(_regions(inp)):
-        Z = _shell_impedance(Z, s, inner, outer, k, rho_cp)
-    return Z
+        Z, ratio = _shell(Z, s, inner, outer, k, rho_cp)
+        if outer <= inp.r_b:  # inside the borehole
+            to_wall *= ratio
+    return Z, Z * to_wall
 
 
-def _radial_laplace(inp: _RadialFVInputs, t, method: str = "rational"):
+def _radial_laplace(inp: _RadialFVInputs, t, method: str = "rational", response: str = "fluid"):
     """The STS g-function at times ``t`` [s], solving the regions exactly in the Laplace domain.
 
     ``method`` selects the inversion of ``Z(s)/s``: ``"rational"`` (AAA fit; the default) or
-    ``"talbot"`` (fixed Talbot, one contour per time; an independent check).
+    ``"talbot"`` (fixed Talbot, one contour per time; an independent check).  ``response`` is
+    ``"fluid"`` (``R_b*`` subtracted) or ``"borehole_wall"`` (the wall's own response).
     """
     t = np.asarray(t, dtype=float)
+    impedance = _fluid_impedance if _check_response(response) == "fluid" else _wall_impedance
     if method == "rational":
-        rise = inversion.rational(lambda s: _fluid_impedance(s, inp), t)
+        rise = inversion.rational(lambda s: impedance(s, inp), t)
     elif method == "talbot":
-        rise = np.array([inversion.talbot(lambda s: _fluid_impedance(s, inp) / s, ti) for ti in t])
+        rise = np.array([inversion.talbot(lambda s: impedance(s, inp) / s, ti) for ti in t])
     else:
         raise ValueError(f"inversion method must be 'rational' or 'talbot', got {method!r}")
-    return TWO_PI * inp.soil_k * (np.real(rise) / HEAT_FLUX - inp.R_b_eff)
+    return _g(np.real(rise), inp, response)
 
 
-def _radial_fv(inp: _RadialFVInputs, time_step: float = TIME_STEP, final_time: float | None = None):
+def _check_response(response):
+    if response not in RESPONSES:
+        raise ValueError(f"response must be one of {RESPONSES}, got {response!r}")
+    return response
+
+
+def _g(temperature_rise, inp: _RadialFVInputs, response: str):
+    """The g-function from a temperature rise under ``HEAT_FLUX``: less ``R_b*`` for the fluid."""
+    resistance = inp.R_b_eff if response == "fluid" else 0.0
+    return TWO_PI * inp.soil_k * (temperature_rise / HEAT_FLUX - resistance)
+
+
+def _radial_fv(
+    inp: _RadialFVInputs, time_step: float = TIME_STEP, final_time: float | None = None, response: str = "fluid"
+):
     """The 1-D radial finite-volume STS g-function on an equivalent single pipe.
 
     Returns ``(lntts, g)`` at the end of every time step, ``t = n dt``, up to the last step
     not past ``final_time`` (default: ``max(200 h, Fo = 200)``, see :func:`integration_end`), with
-    ``g = 2 pi k_s [(T_fluid - T_0)/q - R_b*]``.  ``time_step`` and ``final_time`` default to
-    the literature values; other values are for convergence studies.
+    ``g = 2 pi k_s [(T_fluid - T_0)/q - R_b*]`` for ``response="fluid"`` and
+    ``g = 2 pi k_s (T_wall - T_0)/q`` for ``response="borehole_wall"``.  ``time_step`` and
+    ``final_time`` default to the literature values; other values are for convergence studies.
     """
+    _check_response(response)
     soil_alpha = inp.soil_k / inp.soil_rho_cp
     t_s = inp.H**2 / (9.0 * soil_alpha)
     if final_time is None:
         final_time = integration_end(inp.r_b, soil_alpha)
     n_steps = max(1, int(np.floor(final_time / time_step + 1e-9)))
-    temperature_rise = _march(_radial_grid(inp), n_steps, time_step)
-    g = TWO_PI * inp.soil_k * (temperature_rise / HEAT_FLUX - inp.R_b_eff)
+    fluid_rise, wall_rise = _march(_radial_grid(inp), n_steps, time_step)
+    g = _g(fluid_rise if response == "fluid" else wall_rise, inp, response)
     time = time_step * np.arange(1, n_steps + 1)
     return np.log(time / t_s), g
 
 
 def _march(grid, n_steps, time_step=TIME_STEP):
-    """Fluid temperature rise after each of ``n_steps`` steps, for a grid from :func:`_radial_grid`.
+    """Fluid and borehole-wall temperature rises after each of ``n_steps`` steps, for a grid
+    from :func:`_radial_grid`.
 
     A heat flux ``HEAT_FLUX`` enters the innermost (fluid) cell; the outermost cell is
     held at the initial temperature.  Each step is backward Euler, solved as one
-    tridiagonal system.
+    tridiagonal system.  The wall is the face between the last grout cell and the first soil
+    cell; its temperature is the two cell temperatures weighted by the half-cell conductances
+    on either side, the ones that couple the two cells.
     """
     r_in, r_center, r_out, k, rho_cp = grid
     n_cells = r_in.size
@@ -371,6 +447,8 @@ def _march(grid, n_steps, time_step=TIME_STEP):
     outer_half = np.log(r_out[:-1] / r_center[:-1]) / (TWO_PI * k[:-1])
     inner_half = np.log(r_center[1:] / r_in[1:]) / (TWO_PI * k[1:])
     conductance = 1.0 / (outer_half + inner_half)
+    wall = N_FLUID + N_CONVECTION + N_TUBE + N_GROUT - 1  # the last grout cell; the wall is its outer face
+    grout_weight = (1.0 / outer_half[wall]) / (1.0 / outer_half[wall] + 1.0 / inner_half[wall])
     capacity = rho_cp * pi * (r_out**2 - r_in**2) / time_step  # [W/m/K]
 
     # Backward Euler: (C + a_w + a_e) T_i - a_w T_(i-1) - a_e T_(i+1) = C T_i^old (+ q in cell 0)
@@ -386,15 +464,18 @@ def _march(grid, n_steps, time_step=TIME_STEP):
     # last row: T_far = T_0 (lower[-1] = 0, diagonal[-1] = 1)
 
     temperature = np.full(n_cells, INITIAL_TEMPERATURE)
-    rise = np.empty(n_steps)
+    fluid_rise = np.empty(n_steps)
+    wall_rise = np.empty(n_steps)
     rhs = np.empty(n_cells)
     for step in range(n_steps):
         rhs[interior] = capacity[interior] * temperature[interior]
         rhs[0] += HEAT_FLUX
         rhs[-1] = INITIAL_TEMPERATURE
         temperature = dgtsv(lower, diagonal, upper, rhs)[3]
-        rise[step] = temperature[0] - INITIAL_TEMPERATURE
-    return rise
+        fluid_rise[step] = temperature[0] - INITIAL_TEMPERATURE
+        wall_temperature = grout_weight * temperature[wall] + (1.0 - grout_weight) * temperature[wall + 1]
+        wall_rise[step] = wall_temperature - INITIAL_TEMPERATURE
+    return fluid_rise, wall_rise
 
 
 @dataclass(frozen=True, eq=False)
@@ -467,6 +548,8 @@ class XuSpitler(STSMethod):
     solver : Laplace or FiniteVolume, optional
         How the model is solved, with that solver's own settings.  Default:
         ``Laplace()``.
+    response : {'fluid', 'borehole_wall'}
+        The fluid's response less ``R_b*`` (default), or the borehole wall's (Mitchell 2019).
 
     The model covers times up to the later of 200 h and ``Fo = 200`` (:meth:`range_end`);
     :meth:`g_function` refuses times past it with either solver.
@@ -475,9 +558,19 @@ class XuSpitler(STSMethod):
     SUPPORTED_GEOMETRIES = (SingleUTube, DoubleUTube, Coaxial)
 
     def __init__(
-        self, bhe, fluid, m_flow, *, fluid_temperature_c, resistance="multipole", fluid_factor=1.0, solver=None
+        self,
+        bhe,
+        fluid,
+        m_flow,
+        *,
+        fluid_temperature_c,
+        resistance="multipole",
+        fluid_factor=1.0,
+        solver=None,
+        response="fluid",
     ):
         super().__init__(bhe, fluid, m_flow, fluid_temperature_c=fluid_temperature_c)
+        self.response = _check_response(response)
         solver = Laplace() if solver is None else solver
         if not isinstance(solver, (Laplace, FiniteVolume)):
             raise TypeError(f"solver must be xu_spitler.Laplace(...) or xu_spitler.FiniteVolume(...), got {solver!r}")
@@ -517,7 +610,7 @@ class XuSpitler(STSMethod):
                     f"final_time_s {final:g} s is past the model's end, {end:g} s (the later of 200 h, "
                     "Yavuzturk & Spitler 1999, and Fo = alpha t/r_b^2 = 200)."
                 )
-            return _radial_fv(inputs, self.solver.time_step_s, final)
+            return _radial_fv(inputs, self.solver.time_step_s, final, self.response)
         lntts = self.solver.lntts
         if lntts is None:
             lntts = np.log(claesson_javed_times(TIME_STEP, end) / self.t_s)
@@ -528,7 +621,7 @@ class XuSpitler(STSMethod):
                 f"1999, and Fo = alpha t/r_b^2 = 200); got up to {lntts.max():.3f}.  Cut the times at "
                 "pygsts.sts_end_time(bhe)."
             )
-        g = _radial_laplace(inputs, self.t_s * np.exp(lntts)) if lntts.size else np.empty(0)
+        g = _radial_laplace(inputs, self.t_s * np.exp(lntts), response=self.response) if lntts.size else np.empty(0)
         return lntts, g
 
     def fv_inputs(self) -> _RadialFVInputs:
