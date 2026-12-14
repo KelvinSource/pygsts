@@ -39,7 +39,7 @@ plot = ["matplotlib"]
 Homepage = "https://github.com/KelvinSource/pygsts"
 Repository = "https://github.com/KelvinSource/pygsts"
 Issues = "https://github.com/KelvinSource/pygsts/issues"
-Changelog = "https://github.com/KelvinSource/pygsts/blob/develop/CHANGELOG.md"
+Releases = "https://github.com/KelvinSource/pygsts/releases"
 
 [dependency-groups]
 dev = [
