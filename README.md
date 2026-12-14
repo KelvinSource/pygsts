@@ -60,7 +60,9 @@ Xu & Spitler's model, solved one of two ways, each with its own settings, includ
   implicit finite volumes, returning `g` at the end of every step, up to the last not past
   `final_time_s` (default: the end of the range). The default step is the paper's 1 minute;
   GHEDesigner uses 2 minutes. It converges to the Laplace solution as the step shrinks, and
-  differs from it by about 0.01-0.02 in `g` in the first minutes at 1 minute.
+  differs from it by about 0.01-0.02 in `g` in the first minutes at 1 minute. Its radial grid
+  is an option too, by default the paper's: `fluid_cells=3, convection_cells=1, tube_cells=4,
+  grout_cells=27, soil_cells=500`.
 
 ```python
 from pygsts import xu_spitler

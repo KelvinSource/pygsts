@@ -70,7 +70,8 @@ def sts_g_function(
         - ``xu_spitler.FiniteVolume(time_step_s=60.0, final_time_s=None)``: the paper's finite
           volumes, at the end of every step up to the last not past ``final_time_s``
           (default: the end of the range).  They converge to the Laplace solution as the step
-          shrinks.
+          shrinks.  The radial grid is an option too: ``fluid_cells=3, convection_cells=1,
+          tube_cells=4, grout_cells=27, soil_cells=500`` by default, the paper's.
     resistance : {'multipole', 'bhresist'} or ResistanceModel
         Source of the borehole and convective resistances: pygsts' multipole method (default),
         the optional ``bhresist`` package, or a model a simulation already holds.

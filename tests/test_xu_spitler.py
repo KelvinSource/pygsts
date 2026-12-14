@@ -351,3 +351,34 @@ def test_cylinder_source_reference_reaches_the_line_source():
     fourier = 1e4
     line_source = 0.5 * (log(4 * fourier) - np.euler_gamma)  # 2 pi of Eq. 6's large-time limit
     assert cylindrical_heat_source(fourier) == pytest.approx(line_source, abs=1e-3)
+
+
+# --- the finite volumes' grid ------------------------------------------------------------
+
+
+def test_finite_volume_grid_defaults_to_the_papers():
+    fv = FV()
+    assert fv.cells == (3, 1, 4, 27, 500)
+    np.testing.assert_array_equal(_method(method=FV()).g_function()[1], _radial_fv(_method().fv_inputs())[1])
+
+
+@pytest.mark.parametrize("response", ["fluid", "borehole_wall"])
+def test_finite_volume_grid_is_an_option_and_converges(response):
+    """A coarser grid changes g a little; doubling every region's cells barely changes it."""
+    final = 24 * 3600.0
+
+    def g(**cells):
+        return _method(method=FV(time_step_s=120.0, final_time_s=final, **cells), response=response).g_function()[1]
+
+    paper = g()
+    coarse = g(grout_cells=5, soil_cells=100)
+    fine = g(fluid_cells=6, convection_cells=2, tube_cells=8, grout_cells=54, soil_cells=1000)
+    assert 0 < np.max(np.abs(coarse - paper)) < 0.05
+    assert np.max(np.abs(fine - paper)) < np.max(np.abs(coarse - paper))
+
+
+@pytest.mark.parametrize("name", ["fluid_cells", "convection_cells", "tube_cells", "grout_cells", "soil_cells"])
+@pytest.mark.parametrize("value", [0, 2.5, True])
+def test_finite_volume_cells_must_be_whole_and_positive(name, value):
+    with pytest.raises(ValueError, match=name):
+        FV(**{name: value})
