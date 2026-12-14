@@ -98,6 +98,14 @@ stitches onto the same LTS g-function.
 lntts, g_wall = sts_g_function(bhe, fluid, 0.5, fluid_temperature_c=20.0, response="borehole_wall")
 ```
 
+To get both, pass a tuple: they come from one solve (one finite-volume march, or one pass over
+the Laplace solution's shells), in the tuple's order.
+
+```python
+lntts, g_fluid, g_wall = sts_g_function(bhe, fluid, 0.5, fluid_temperature_c=20.0,
+                                        response=("fluid", "borehole_wall"))
+```
+
 ### 2. Stitch onto an LTS g-function
 
 A simulator builds one load-aggregation grid from 1 minute and computes both branches on it:

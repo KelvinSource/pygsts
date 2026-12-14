@@ -77,7 +77,7 @@ def sts_g_function(
     fluid_factor : float
         Multiplier on the fluid's heat capacity, for fluid outside the borehole (Xu & Spitler
         2006); 1 (default) is the borehole's own fluid.
-    response : {'fluid', 'borehole_wall'}
+    response : {'fluid', 'borehole_wall'} or tuple of them
         Which temperature the g-function follows:
 
         - ``"fluid"`` (default): the mean fluid temperature less the steady ``R_b*`` drop,
@@ -87,12 +87,15 @@ def sts_g_function(
         - ``"borehole_wall"``: the borehole-wall temperature,
           ``g = 2 pi k_s (T_b - T_0)/q`` (Mitchell 2019, Sec. 3.3.5).  It starts at 0 and meets
           the fluid response by the end of the range.
+        - a tuple of them, e.g. ``("fluid", "borehole_wall")``: one ``g`` per name, in that
+          order, solved together -- one finite-volume march, or one pass over the Laplace
+          solution's shells -- rather than once per call.
 
     Returns
     -------
-    (ndarray, ndarray)
+    (ndarray, ndarray) or (ndarray, ndarray, ...)
         ``(lntts, g)``: the method's log-times and ``g`` at them, ready to pass to
-        :func:`stitch`.
+        :func:`stitch`.  For a tuple of responses, ``(lntts, g_1, g_2, ...)`` in its order.
 
     Raises
     ------

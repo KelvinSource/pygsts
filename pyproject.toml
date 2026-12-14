@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "pygsts"
-version = "0.1.0"
+version = "0.2.0"
 description = "Short-time-step g-function calculations for geothermal boreholes, and stitching them onto long-time g-functions."
 readme = "README.md"
 license = "BSD-3-Clause"
