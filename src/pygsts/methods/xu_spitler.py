@@ -377,28 +377,50 @@ def _impedances(s, inp: _RadialFVInputs):
     return Z, Z * to_wall
 
 
-def _radial_laplace(inp: _RadialFVInputs, t, method: str = "rational", response: str = "fluid"):
+def _radial_laplace(inp: _RadialFVInputs, t, method: str = "rational", response="fluid"):
     """The STS g-function at times ``t`` [s], solving the regions exactly in the Laplace domain.
 
     ``method`` selects the inversion of ``Z(s)/s``: ``"rational"`` (AAA fit; the default) or
     ``"talbot"`` (fixed Talbot, one contour per time; an independent check).  ``response`` is
-    ``"fluid"`` (``R_b*`` subtracted) or ``"borehole_wall"`` (the wall's own response).
+    ``"fluid"`` (``R_b*`` subtracted) or ``"borehole_wall"`` (the wall's own response), or a tuple
+    of them: then one ``g`` per name, in order, from one evaluation of the impedance chain.
     """
+    names, single = _responses(response)
     t = np.asarray(t, dtype=float)
-    impedance = _fluid_impedance if _check_response(response) == "fluid" else _wall_impedance
-    if method == "rational":
-        rise = inversion.rational(lambda s: impedance(s, inp), t)
-    elif method == "talbot":
-        rise = np.array([inversion.talbot(lambda s: impedance(s, inp) / s, ti) for ti in t])
-    else:
+    if method not in ("rational", "talbot"):
         raise ValueError(f"inversion method must be 'rational' or 'talbot', got {method!r}")
-    return _g(np.real(rise), inp, response)
+    cache = {}
+
+    def impedance(s, name):  # both impedances come from one pass over the shells
+        key = (s.shape, s.tobytes()) if isinstance(s, np.ndarray) else s
+        if key not in cache:
+            cache.clear()
+            cache[key] = _impedances(s, inp)
+        return cache[key][RESPONSES.index(name)]
+
+    gs = []
+    for name in names:
+        if method == "rational":
+            rise = inversion.rational(lambda s, n=name: impedance(s, n), t)
+        else:
+            rise = np.array([inversion.talbot(lambda s, n=name: impedance(s, n) / s, ti) for ti in t])
+        gs.append(_g(np.real(rise), inp, name))
+    return gs[0] if single else tuple(gs)
+
+
+def _responses(response):
+    """``(names, single)``: the response names asked for, and whether one name was given (not a tuple)."""
+    single = isinstance(response, str)
+    names = (response,) if single else tuple(response) if isinstance(response, (tuple, list)) else (response,)
+    if not names or any(name not in RESPONSES for name in names):
+        raise ValueError(f"response must be one of {RESPONSES}, or a tuple of them; got {response!r}")
+    return names, single
 
 
 def _check_response(response):
-    if response not in RESPONSES:
-        raise ValueError(f"response must be one of {RESPONSES}, got {response!r}")
-    return response
+    """``response`` as given if it names known responses (a name or a tuple of names), else ``ValueError``."""
+    names, single = _responses(response)
+    return names[0] if single else names
 
 
 def _g(temperature_rise, inp: _RadialFVInputs, response: str):
@@ -407,27 +429,26 @@ def _g(temperature_rise, inp: _RadialFVInputs, response: str):
     return TWO_PI * inp.soil_k * (temperature_rise / HEAT_FLUX - resistance)
 
 
-def _radial_fv(
-    inp: _RadialFVInputs, time_step: float = TIME_STEP, final_time: float | None = None, response: str = "fluid"
-):
+def _radial_fv(inp: _RadialFVInputs, time_step: float = TIME_STEP, final_time: float | None = None, response="fluid"):
     """The 1-D radial finite-volume STS g-function on an equivalent single pipe.
 
     Returns ``(lntts, g)`` at the end of every time step, ``t = n dt``, up to the last step
     not past ``final_time`` (default: ``max(200 h, Fo = 200)``, see :func:`integration_end`), with
     ``g = 2 pi k_s [(T_fluid - T_0)/q - R_b*]`` for ``response="fluid"`` and
-    ``g = 2 pi k_s (T_wall - T_0)/q`` for ``response="borehole_wall"``.  ``time_step`` and
-    ``final_time`` default to the literature values; other values are for convergence studies.
+    ``g = 2 pi k_s (T_wall - T_0)/q`` for ``response="borehole_wall"``; for a tuple of them,
+    ``(lntts, g, ...)`` with one ``g`` per name, in order, all from the same march.  ``time_step``
+    and ``final_time`` default to the literature values; other values are for convergence studies.
     """
-    _check_response(response)
+    names, single = _responses(response)
     soil_alpha = inp.soil_k / inp.soil_rho_cp
     t_s = inp.H**2 / (9.0 * soil_alpha)
     if final_time is None:
         final_time = integration_end(inp.r_b, soil_alpha)
     n_steps = max(1, int(np.floor(final_time / time_step + 1e-9)))
-    fluid_rise, wall_rise = _march(_radial_grid(inp), n_steps, time_step)
-    g = _g(fluid_rise if response == "fluid" else wall_rise, inp, response)
-    time = time_step * np.arange(1, n_steps + 1)
-    return np.log(time / t_s), g
+    rises = dict(zip(RESPONSES, _march(_radial_grid(inp), n_steps, time_step), strict=True))
+    gs = [_g(rises[name], inp, name) for name in names]
+    lntts = np.log(time_step * np.arange(1, n_steps + 1) / t_s)
+    return (lntts, gs[0]) if single else (lntts, *gs)
 
 
 def _march(grid, n_steps, time_step=TIME_STEP):
@@ -548,8 +569,9 @@ class XuSpitler(STSMethod):
     method : Laplace or FiniteVolume, optional
         How the model is solved, with that solver's own settings.  Default:
         ``Laplace()``.
-    response : {'fluid', 'borehole_wall'}
-        The fluid's response less ``R_b*`` (default), or the borehole wall's (Mitchell 2019).
+    response : {'fluid', 'borehole_wall'} or tuple of them
+        The fluid's response less ``R_b*`` (default), or the borehole wall's (Mitchell 2019); a
+        tuple asks for several, solved together.
 
     The model covers times up to the later of 200 h and ``Fo = 200`` (:meth:`range_end`);
     :meth:`g_function` refuses times past it with either solver.
@@ -594,7 +616,7 @@ class XuSpitler(STSMethod):
         return integration_end(bhe.borehole.radius_m, bhe.soil.thermal_diffusivity_m2_per_s)
 
     def g_function(self):
-        """The g-function ``(lntts, g)`` on the solver's times.
+        """The g-function ``(lntts, g)`` on the solver's times; ``(lntts, g, ...)`` for a tuple of responses.
 
         ``Laplace``: exactly, at its ``lntts`` (default: the Claesson & Javed grid).
         ``FiniteVolume``: at the end of every step, up to the last step not past its
@@ -621,8 +643,11 @@ class XuSpitler(STSMethod):
                 f"1999, and Fo = alpha t/r_b^2 = 200); got up to {lntts.max():.3f}.  Cut the times at "
                 "pygsts.sts_end_time(bhe)."
             )
-        g = _radial_laplace(inputs, self.t_s * np.exp(lntts), response=self.response) if lntts.size else np.empty(0)
-        return lntts, g
+        if not lntts.size:
+            names, single = _responses(self.response)
+            return (lntts, np.empty(0)) if single else (lntts, *(np.empty(0) for _ in names))
+        gs = _radial_laplace(inputs, self.t_s * np.exp(lntts), response=self.response)
+        return (lntts, *gs) if isinstance(gs, tuple) else (lntts, gs)
 
     def fv_inputs(self) -> _RadialFVInputs:
         """The equivalent single-pipe problem for this borehole, at the fluid's temperature.

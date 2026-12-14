@@ -24,6 +24,7 @@ from scipy.special import j1, y1
 from scp.water import Water
 
 from pygsts import sts_end_time, sts_g_function, xu_spitler
+from pygsts.methods import xu_spitler as xu_spitler_module
 from pygsts.methods.xu_spitler import (
     XuSpitler,
     _fluid_impedance,
@@ -186,3 +187,65 @@ def test_unknown_response_is_refused():
         sts_g_function(_bhe("single_u"), Water(), 0.5, fluid_temperature_c=20.0, response="wall")
     with pytest.raises(ValueError, match="response must be one of"):
         _radial_fv(_inputs(), final_time=3600.0, response="outlet")
+
+
+# --- both responses from one solve ---------------------------------------------------------------------
+
+BOTH = ("fluid", WALL)
+
+
+@pytest.mark.parametrize(
+    "method", [None, xu_spitler.FiniteVolume(time_step_s=120.0, final_time_s=24 * 3600.0)], ids=["laplace", "fv"]
+)
+@pytest.mark.parametrize("pipe", ["single_u", "double_u", "coaxial"])
+def test_a_tuple_of_responses_matches_one_call_per_response(method, pipe):
+    bhe = _bhe(pipe)
+    lntts, g_fluid, g_wall = sts_g_function(bhe, Water(), 0.5, fluid_temperature_c=20.0, method=method, response=BOTH)
+    lntts_f, fluid = sts_g_function(bhe, Water(), 0.5, fluid_temperature_c=20.0, method=method)
+    lntts_w, wall = sts_g_function(bhe, Water(), 0.5, fluid_temperature_c=20.0, method=method, response=WALL)
+    np.testing.assert_array_equal(lntts, lntts_f)
+    np.testing.assert_array_equal(lntts, lntts_w)
+    np.testing.assert_array_equal(g_fluid, fluid)
+    np.testing.assert_array_equal(g_wall, wall)
+
+
+def test_a_tuple_of_responses_keeps_its_order():
+    bhe = _bhe("single_u")
+    _, g_fluid, g_wall = sts_g_function(bhe, Water(), 0.5, fluid_temperature_c=20.0, response=BOTH)
+    _, g_wall_first, g_fluid_second = sts_g_function(
+        bhe, Water(), 0.5, fluid_temperature_c=20.0, response=(WALL, "fluid")
+    )
+    np.testing.assert_array_equal(g_wall_first, g_wall)
+    np.testing.assert_array_equal(g_fluid_second, g_fluid)
+    _, only_wall = sts_g_function(bhe, Water(), 0.5, fluid_temperature_c=20.0, response=(WALL,))
+    np.testing.assert_array_equal(only_wall, g_wall)
+
+
+def test_finite_volumes_march_once_for_both_responses(monkeypatch):
+    calls = []
+    march = xu_spitler_module._march
+    monkeypatch.setattr(xu_spitler_module, "_march", lambda *a, **k: calls.append(1) or march(*a, **k))
+    _radial_fv(_inputs(), time_step=120.0, final_time=3600.0, response=BOTH)
+    assert len(calls) == 1
+
+
+def test_laplace_evaluates_the_shells_once_per_sample_for_both_responses(monkeypatch):
+    calls = []
+    impedances = xu_spitler_module._impedances
+    monkeypatch.setattr(xu_spitler_module, "_impedances", lambda *a, **k: calls.append(1) or impedances(*a, **k))
+    inputs = _inputs()
+    _radial_laplace(inputs, _times(inputs), response=BOTH)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("response", [(), ("fluid", "outlet"), ["wall"], 3])
+def test_an_unknown_or_empty_tuple_of_responses_is_refused(response):
+    with pytest.raises(ValueError, match="response must be one of"):
+        sts_g_function(_bhe("single_u"), Water(), 0.5, fluid_temperature_c=20.0, response=response)
+
+
+def test_an_empty_time_grid_returns_one_empty_array_per_response():
+    lntts, g_fluid, g_wall = sts_g_function(
+        _bhe("single_u"), Water(), 0.5, fluid_temperature_c=20.0, method=xu_spitler.Laplace([]), response=BOTH
+    )
+    assert lntts.size == g_fluid.size == g_wall.size == 0
