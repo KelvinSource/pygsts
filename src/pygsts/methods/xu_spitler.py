@@ -47,13 +47,12 @@ capacities -- is solved one of two ways, selected with ``method``, each with its
   requested ``lntts`` with an AAA rational approximation (:func:`pygsts.inversion.rational`).  No
   time step and no radial grid: the continuum solution of the equations the finite-volume model
   discretizes.
-- ``FiniteVolume(time_step_s, final_time_s, *_cells)``: the paper's model.  Fully implicit
+- ``FiniteVolume(time_step_s, final_time_s)``: the paper's model.  Fully implicit
   (backward Euler) finite volumes (Xu 2007, after Patankar 1991; Yavuzturk 1999, Sec. 4.6.2),
   returning ``g`` at the end of every step.  The default step is 1 minute, the step Xu (2007,
   Table 4.3) used to validate this model against GEMS2D; GHEDesigner uses 2 minutes.  It converges to the
   Laplace solution as the step shrinks; at 1 minute it differs by about 0.01-0.02 in ``g`` in
-  the first minutes and 0.0005 after a few hours.  Its grid defaults to the paper's cells per
-  region (3 fluid, 1 convection, 4 tube, 27 grout, 500 soil); each count is an option.
+  the first minutes and 0.0005 after a few hours.
 
 In both, the far field is held at the initial temperature, which is uniform at the start
 (Yavuzturk 1999, Sec. 4.4; Yavuzturk & Spitler 1999).
@@ -180,7 +179,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from math import log, pi, sqrt
-from numbers import Integral, Real
+from numbers import Real
 
 import numpy as np
 from bhtypes import Coaxial, DoubleUTube, SingleUTube
@@ -198,8 +197,7 @@ TWO_PI = 2.0 * pi
 
 # Xu & Spitler (2006), "Geometry and gridding procedure" and Eqs. (2)-(6)
 R_FAR_FIELD = 10.0  # far-field radius, from the borehole axis [m]
-N_FLUID, N_CONVECTION, N_TUBE, N_GROUT, N_SOIL = 3, 1, 4, 27, 500  # the finite volumes' defaults
-CELLS = (N_FLUID, N_CONVECTION, N_TUBE, N_GROUT, N_SOIL)
+N_FLUID, N_CONVECTION, N_TUBE, N_GROUT, N_SOIL = 3, 1, 4, 27, 500
 K_FLUID = 200.0  # fluid conductivity [W/m/K]: "a high value", lumped fluid temperature
 RHO_CP_CONVECTION = 1.0  # convection layer heat capacity [J/m^3/K]: "a near-zero value"
 
@@ -264,14 +262,12 @@ def _equivalent_pipe_radii(pipe) -> tuple[float, float]:
     return sqrt(area_fluid / (2.0 * pi)), sqrt((area_fluid + area_pipe) / (2.0 * pi))
 
 
-def _regions(inp: _RadialFVInputs, cells=CELLS):
+def _regions(inp: _RadialFVInputs):
     """The paper's regions, innermost first: ``(inner radius, outer radius, cells, k, rho c)``.
 
-    Radii [m], cell count of the finite-volume grid (``cells``: fluid, convection, tube, grout,
-    soil), conductivity [W/m/K] and volumetric heat capacity [J/m^3/K].  Both solvers use
-    exactly these radii and properties; only the finite volumes use the cell counts.
+    Radii [m], cell count of the finite-volume grid, conductivity [W/m/K] and volumetric heat
+    capacity [J/m^3/K].  Both solvers use exactly these.
     """
-    n_fluid, n_convection, n_tube, n_grout, n_soil = cells
     # Geometry, "Geometry and gridding procedure": the tube layer keeps the equivalent pipe's wall
     wall = inp.r_out_eq - inp.r_in_eq
     r_out_tube = sqrt(2.0) * inp.r_out_eq
@@ -288,22 +284,22 @@ def _regions(inp: _RadialFVInputs, cells=CELLS):
     k_tube_grout = log(inp.r_b / r_in_tube) / (TWO_PI * (inp.R_b_eff - inp.R_conv))
 
     return (
-        (r_fluid, r_in_convection, n_fluid, K_FLUID, rho_cp_fluid),
-        (r_in_convection, r_in_tube, n_convection, k_convection, RHO_CP_CONVECTION),
-        (r_in_tube, r_out_tube, n_tube, k_tube_grout, inp.rho_cp_pipe),
-        (r_out_tube, inp.r_b, n_grout, k_tube_grout, inp.grout_rho_cp),
-        (inp.r_b, R_FAR_FIELD, n_soil, inp.soil_k, inp.soil_rho_cp),
+        (r_fluid, r_in_convection, N_FLUID, K_FLUID, rho_cp_fluid),
+        (r_in_convection, r_in_tube, N_CONVECTION, k_convection, RHO_CP_CONVECTION),
+        (r_in_tube, r_out_tube, N_TUBE, k_tube_grout, inp.rho_cp_pipe),
+        (r_out_tube, inp.r_b, N_GROUT, k_tube_grout, inp.grout_rho_cp),
+        (inp.r_b, R_FAR_FIELD, N_SOIL, inp.soil_k, inp.soil_rho_cp),
     )
 
 
-def _radial_grid(inp: _RadialFVInputs, cells=CELLS):
-    """The paper's grid, with ``cells`` per region: one entry per cell, innermost first.
+def _radial_grid(inp: _RadialFVInputs):
+    """The paper's grid: one entry per cell, innermost first.
 
     Returns ``(r_in, r_center, r_out, k, rho_cp)``: cell faces and center radius [m],
     conductivity [W/m/K] and volumetric heat capacity [J/m^3/K].
     """
     r_in, r_out, k, rho_cp = [], [], [], []
-    for inner, outer, n, k_region, rho_cp_region in _regions(inp, cells):
+    for inner, outer, n, k_region, rho_cp_region in _regions(inp):
         faces = inner + (outer - inner) / n * np.arange(n + 1)
         r_in.append(faces[:-1])
         r_out.append(faces[1:])
@@ -412,20 +408,15 @@ def _g(temperature_rise, inp: _RadialFVInputs, response: str):
 
 
 def _radial_fv(
-    inp: _RadialFVInputs,
-    time_step: float = TIME_STEP,
-    final_time: float | None = None,
-    response: str = "fluid",
-    cells=CELLS,
+    inp: _RadialFVInputs, time_step: float = TIME_STEP, final_time: float | None = None, response: str = "fluid"
 ):
     """The 1-D radial finite-volume STS g-function on an equivalent single pipe.
 
     Returns ``(lntts, g)`` at the end of every time step, ``t = n dt``, up to the last step
     not past ``final_time`` (default: ``max(200 h, Fo = 200)``, see :func:`integration_end`), with
     ``g = 2 pi k_s [(T_fluid - T_0)/q - R_b*]`` for ``response="fluid"`` and
-    ``g = 2 pi k_s (T_wall - T_0)/q`` for ``response="borehole_wall"``.  ``time_step``,
-    ``final_time`` and ``cells`` (fluid, convection, tube, grout, soil) default to the
-    literature values; other values are for convergence studies.
+    ``g = 2 pi k_s (T_wall - T_0)/q`` for ``response="borehole_wall"``.  ``time_step`` and
+    ``final_time`` default to the literature values; other values are for convergence studies.
     """
     _check_response(response)
     soil_alpha = inp.soil_k / inp.soil_rho_cp
@@ -433,16 +424,15 @@ def _radial_fv(
     if final_time is None:
         final_time = integration_end(inp.r_b, soil_alpha)
     n_steps = max(1, int(np.floor(final_time / time_step + 1e-9)))
-    wall = sum(cells[:4]) - 1  # the last grout cell; the wall is its outer face
-    fluid_rise, wall_rise = _march(_radial_grid(inp, cells), n_steps, time_step, wall)
+    fluid_rise, wall_rise = _march(_radial_grid(inp), n_steps, time_step)
     g = _g(fluid_rise if response == "fluid" else wall_rise, inp, response)
     time = time_step * np.arange(1, n_steps + 1)
     return np.log(time / t_s), g
 
 
-def _march(grid, n_steps, time_step, wall):
+def _march(grid, n_steps, time_step=TIME_STEP):
     """Fluid and borehole-wall temperature rises after each of ``n_steps`` steps, for a grid
-    from :func:`_radial_grid` whose last grout cell is ``wall``.
+    from :func:`_radial_grid`.
 
     A heat flux ``HEAT_FLUX`` enters the innermost (fluid) cell; the outermost cell is
     held at the initial temperature.  Each step is backward Euler, solved as one
@@ -457,6 +447,7 @@ def _march(grid, n_steps, time_step, wall):
     outer_half = np.log(r_out[:-1] / r_center[:-1]) / (TWO_PI * k[:-1])
     inner_half = np.log(r_center[1:] / r_in[1:]) / (TWO_PI * k[1:])
     conductance = 1.0 / (outer_half + inner_half)
+    wall = N_FLUID + N_CONVECTION + N_TUBE + N_GROUT - 1  # the last grout cell; the wall is its outer face
     grout_weight = (1.0 / outer_half[wall]) / (1.0 / outer_half[wall] + 1.0 / inner_half[wall])
     capacity = rho_cp * pi * (r_out**2 - r_in**2) / time_step  # [W/m/K]
 
@@ -519,23 +510,10 @@ class FiniteVolume:
         Where to stop [s]: the result runs to the last step not past it, so no time is past
         the model's end.  At least one step, and not past the model's end
         (:func:`pygsts.sts_end_time`), the default.
-    ``fluid_cells``, ``convection_cells``, ``tube_cells``, ``grout_cells``, ``soil_cells`` : int
-        The radial grid: cells in each region, evenly spaced in radius.  Default: the paper's
-        3, 1, 4, 27 and 500 (Xu & Spitler 2006, "Geometry and gridding procedure").
     """
 
     time_step_s: float = TIME_STEP
     final_time_s: float | None = None
-    fluid_cells: int = N_FLUID
-    convection_cells: int = N_CONVECTION
-    tube_cells: int = N_TUBE
-    grout_cells: int = N_GROUT
-    soil_cells: int = N_SOIL
-
-    @property
-    def cells(self) -> tuple[int, int, int, int, int]:
-        """Cells per region, innermost first: fluid, convection, tube, grout, soil."""
-        return (self.fluid_cells, self.convection_cells, self.tube_cells, self.grout_cells, self.soil_cells)
 
     def __post_init__(self):
         for name in ("time_step_s", "final_time_s"):
@@ -551,11 +529,6 @@ class FiniteVolume:
             raise ValueError(
                 f"final_time_s must be at least time_step_s ({self.time_step_s:g} s), got {self.final_time_s!r}"
             )
-        for name in ("fluid_cells", "convection_cells", "tube_cells", "grout_cells", "soil_cells"):
-            value = getattr(self, name)
-            if isinstance(value, bool) or not isinstance(value, Integral) or value < 1:
-                raise ValueError(f"{name} must be a whole number of cells, at least 1, got {value!r}")
-            object.__setattr__(self, name, int(value))
 
 
 class XuSpitler(STSMethod):
@@ -637,7 +610,7 @@ class XuSpitler(STSMethod):
                     f"final_time_s {final:g} s is past the model's end, {end:g} s (the later of 200 h, "
                     "Yavuzturk & Spitler 1999, and Fo = alpha t/r_b^2 = 200)."
                 )
-            return _radial_fv(inputs, self.method.time_step_s, final, self.response, self.method.cells)
+            return _radial_fv(inputs, self.method.time_step_s, final, self.response)
         lntts = self.method.lntts
         if lntts is None:
             lntts = np.log(claesson_javed_times(TIME_STEP, end) / self.t_s)
