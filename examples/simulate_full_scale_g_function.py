@@ -5,8 +5,9 @@ As a simulator would, on one Claesson & Javed load-aggregation grid from one min
 years:
 
 - the short-time (STS) g-function of one borehole from pygsts (Xu & Spitler), for the
-  current mass flow rate, on the grid up to the end of the STS range (the later of 200 h
-  and ``Fo = 200``) -- pygsts' default grid;
+  current mass flow rate, solved exactly on the grid up to the end of the STS range (the
+  later of 200 h and ``Fo = 200``).  The grid is passed in so that both branches share it;
+  this is also the grid pygsts' Laplace solver defaults to;
 - the long-time (LTS) g-function of a 2 x 2 field, 6 m apart, from pygfunction, once, on
   the grid past one hour (pygfunction is not stable at shorter times);
 - :func:`pygsts.stitch` switches from the STS to the unmodified LTS where they cross, which
@@ -27,7 +28,7 @@ import pygfunction as gt
 from bhtypes import Borehole, BoreholeHeatExchanger, Grout, SingleUTube, Soil, Tube
 from scp.water import Water
 
-from pygsts import effective_borehole_resistance, stitch, sts_g_function
+from pygsts import effective_borehole_resistance, stitch, sts_end_time, sts_g_function, xu_spitler
 
 # --- borehole and ground -----------------------------------------------------
 H, D, r_b = 100.0, 2.0, 0.075  # length, buried depth, radius [m]
@@ -46,13 +47,16 @@ t = load_agg.get_times_for_simulation()
 lntts = np.log(t / t_s)
 
 # --- STS: pygsts Xu & Spitler, per mass flow rate -----------------------------
-# its default grid is this grid up to the end of the STS range
-lntts_sts, g_sts = sts_g_function(bhe, fluid, m_flow, fluid_temperature_c=T_fluid)
+# on the shared grid, up to the end of the STS range (Laplace refuses times past it);
+# the Laplace solver's default, xu_spitler.Laplace(), is this same grid
+sts_end = sts_end_time(bhe)  # the end of the STS range [s]
+sts_solver = xu_spitler.Laplace(lntts[t <= sts_end])
+lntts_sts, g_sts = sts_g_function(bhe, fluid, m_flow, fluid_temperature_c=T_fluid, method=sts_solver)
 
 # --- LTS: pygfunction, once (flow-independent), on the grid past one hour ------
 B = 6.0  # borehole spacing [m]
 lts_i = t > 3600.0
-field = gt.boreholes.rectangle_field(2, 2, B, B, H, D, r_b)
+field = gt.borefield.Borefield.rectangle_field(2, 2, B, B, H, D, r_b)
 g_lts = gt.gfunction.gFunction(field, alpha, time=t[lts_i], options={"disp": False})
 
 # --- stitch where they cross, then hand g on the whole grid to the aggregation --

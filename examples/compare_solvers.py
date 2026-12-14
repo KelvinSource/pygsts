@@ -15,7 +15,7 @@ import numpy as np
 from bhtypes import Borehole, BoreholeHeatExchanger, Coaxial, DoubleUTube, Grout, SingleUTube, Soil, Tube
 from scp.water import Water
 
-from pygsts import sts_g_function
+from pygsts import sts_g_function, xu_spitler
 
 bore, grout, soil = Borehole(100.0, 0.15), Grout(1.5, 3.9e6), Soil(2.0, 2.5e6)
 fluid, T_fluid, m_flow = Water(), 20.0, 0.5  # degC, kg/s
@@ -34,18 +34,22 @@ fig, axes = plt.subplots(1, 2, figsize=(11.0, 4.4))
 for (label, pipe), color in zip(pipes.items(), ("#0072B2", "#E69F00", "#009E73"), strict=True):
     bhe = BoreholeHeatExchanger(bore, pipe, grout, soil)
     result, ms = {}, {}
-    for solver in ("laplace", "finite_volume"):
+    for name, solver in (("laplace", xu_spitler.Laplace()), ("finite_volume", xu_spitler.FiniteVolume())):
         t0 = time.perf_counter()
-        result[solver] = sts_g_function(bhe, fluid, m_flow, fluid_temperature_c=T_fluid, solver=solver)
-        ms[solver] = 1e3 * (time.perf_counter() - t0)
-    (lntts, g_l), (_, g_fv) = result["laplace"], result["finite_volume"]
+        result[name] = sts_g_function(bhe, fluid, m_flow, fluid_temperature_c=T_fluid, method=solver)
+        ms[name] = 1e3 * (time.perf_counter() - t0)
+    (lntts, g_l), (fv_lntts, g_fv) = result["laplace"], result["finite_volume"]
+    # the exact solution at the end of every finite-volume step, to compare them point by point
+    _, g_l_at_steps = sts_g_function(
+        bhe, fluid, m_flow, fluid_temperature_c=T_fluid, method=xu_spitler.Laplace(fv_lntts)
+    )
     print(
         f"{label:26s} Laplace {ms['laplace']:6.1f} ms, finite volume {ms['finite_volume']:6.1f} ms, "
-        f"max |difference| {np.max(np.abs(g_fv - g_l)):.4f} in g"
+        f"max |difference| {np.max(np.abs(g_fv - g_l_at_steps)):.4f} in g"
     )
-    axes[0].plot(lntts, g_l, "-", color=color, lw=1.8, label=f"{label}: Laplace")
-    axes[0].plot(lntts, g_fv, "o", color=color, ms=3, mfc="none", label=f"{label}: finite volume")
-    axes[1].plot(lntts, g_fv - g_l, "-", color=color, lw=1.6, label=label)
+    axes[0].plot(lntts, g_l, "o", color=color, ms=3, mfc="none", label=f"{label}: Laplace")
+    axes[0].plot(fv_lntts, g_fv, "-", color=color, lw=1.2, label=f"{label}: finite volume")
+    axes[1].plot(fv_lntts, g_fv - g_l_at_steps, "-", color=color, lw=1.6, label=label)
 
 axes[0].set_xlabel(r"$\ln(t/t_s)$")
 axes[0].set_ylabel("STS g-function")
