@@ -154,3 +154,26 @@ def test_missing_bhresist_explains_the_extra(monkeypatch):
     args = (BoreholeHeatExchanger(BOREHOLE, PIPES["single_u"], GROUT, SOIL), FLUID, M_FLOW)
     with pytest.raises(ImportError, match=r"pygsts\[bhresist\]"):
         sts_g_function(*args, fluid_temperature_c=T_FLUID, resistance="bhresist")
+
+
+# --- bhresist's argument names (formerly bhtypes.convert.bhresist) ---------------------------
+
+
+def test_bhresist_args_and_init_method():
+    from pygsts.resistance.bhresist import _pipe_args, bhresist_args, init_method
+
+    args = bhresist_args(BoreholeHeatExchanger(BOREHOLE, _double_u(inlets="diagonal"), GROUT, SOIL))
+    assert args["pipe_inlet_arrangement"] == "DIAGONAL"
+    assert args["length"] == BOREHOLE.length_m
+    assert args["borehole_diameter"] == BOREHOLE.diameter_m
+    assert args["grout_conductivity"] == GROUT.thermal_conductivity_w_per_m_k
+    assert args["soil_conductivity"] == SOIL.thermal_conductivity_w_per_m_k
+    assert set(_pipe_args(PIPES["coaxial"])) == {
+        "outer_pipe_outer_diameter", "outer_pipe_dimension_ratio", "outer_pipe_conductivity",
+        "inner_pipe_outer_diameter", "inner_pipe_dimension_ratio", "inner_pipe_conductivity",
+    }  # fmt: skip
+    assert [init_method(PIPES[name]) for name in ("single_u", "double_u_parallel", "coaxial")] == [
+        "init_single_u_borehole",
+        "init_double_u_borehole",
+        "init_coaxial_borehole",
+    ]
