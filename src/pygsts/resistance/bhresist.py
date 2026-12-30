@@ -30,7 +30,6 @@ rather than silently computed as parallel. ``bhresist`` is an optional dependenc
 from __future__ import annotations
 
 from bhtypes import Coaxial, DoubleUTube, SingleUTube
-from bhtypes.convert.bhresist import init_method, to_bhresist
 
 from ..fluid import scp_fluid
 
@@ -50,6 +49,52 @@ def _bhr_borehole():
     return Borehole()
 
 
+def _u_tube_args(pipe: SingleUTube | DoubleUTube) -> dict:
+    args = {
+        "pipe_outer_diameter": pipe.tube.outer_diameter_m,
+        "pipe_dimension_ratio": pipe.tube.dimension_ratio,
+        "shank_space": pipe.leg_offset_m,  # bhresist: borehole axis to leg center
+        "pipe_conductivity": pipe.tube.thermal_conductivity_w_per_m_k,
+    }
+    if isinstance(pipe, DoubleUTube):
+        args["pipe_inlet_arrangement"] = pipe.inlets.upper()
+    return args
+
+
+def _pipe_args(pipe) -> dict:
+    """bhresist's names for the pipe's dimensions and conductivities."""
+    if isinstance(pipe, Coaxial):
+        return {
+            "outer_pipe_outer_diameter": pipe.outer.outer_diameter_m,
+            "outer_pipe_dimension_ratio": pipe.outer.dimension_ratio,
+            "outer_pipe_conductivity": pipe.outer.thermal_conductivity_w_per_m_k,
+            "inner_pipe_outer_diameter": pipe.center.outer_diameter_m,
+            "inner_pipe_dimension_ratio": pipe.center.dimension_ratio,
+            "inner_pipe_conductivity": pipe.center.thermal_conductivity_w_per_m_k,
+        }
+    return _u_tube_args(pipe)
+
+
+def bhresist_args(bhe) -> dict:
+    """Keyword arguments for bhresist's ``Borehole.init_*_borehole``, all but the fluid and boundary condition."""
+    return {
+        **_pipe_args(bhe.pipe),
+        "length": bhe.borehole.length_m,
+        "borehole_diameter": bhe.borehole.diameter_m,
+        "grout_conductivity": bhe.grout.thermal_conductivity_w_per_m_k,
+        "soil_conductivity": bhe.soil.thermal_conductivity_w_per_m_k,
+    }
+
+
+def init_method(pipe) -> str:
+    """Name of the bhresist ``Borehole`` method that takes :func:`bhresist_args`."""
+    if isinstance(pipe, Coaxial):
+        return "init_coaxial_borehole"
+    if isinstance(pipe, DoubleUTube):
+        return "init_double_u_borehole"
+    return "init_single_u_borehole"
+
+
 def supports(pipe) -> bool:
     """Whether ``resistance='bhresist'`` is available for this pipe geometry."""
     if isinstance(pipe, DoubleUTube):
@@ -67,7 +112,7 @@ def _configure(bhe, fluid):
     if not supports(pipe):
         raise ValueError(f"bhresist resistances are implemented for {SUPPORTED} only")
     bhr = _bhr_borehole()
-    getattr(bhr, init_method(bhe))(**to_bhresist(bhe), boundary_condition=BOUNDARY_CONDITION, fluid=scp_fluid(fluid))
+    getattr(bhr, init_method(pipe))(**bhresist_args(bhe), boundary_condition=BOUNDARY_CONDITION, fluid=scp_fluid(fluid))
     return bhr
 
 
